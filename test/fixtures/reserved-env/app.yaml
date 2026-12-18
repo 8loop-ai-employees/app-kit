@@ -1,0 +1,9 @@
+app: sample-app
+dc: in
+env:
+  FEATURE_REPORTS: "on"
+  DATABASE_URL: "postgres://elsewhere/db"
+secrets:
+  - EIGHTLOOP_API_KEY
+synthetic:
+  - fixtures/patients.json

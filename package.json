@@ -1,0 +1,42 @@
+{
+  "name": "@8loop/app-kit",
+  "version": "1.0.0",
+  "description": "What every 8loop add-on app is built with: its server, sign-in, data, jobs and checks.",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12 <23"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./browser": "./src/browser/index.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "app-kit": "./bin/app-kit.js"
+  },
+  "files": [
+    "bin/",
+    "schema/",
+    "src/",
+    "MIN_VERSION",
+    "CHANGELOG.md",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-timeout=60000 'test/**/*.test.js'",
+    "test:db": "node --test --test-concurrency=1 --test-timeout=300000 'test/**/*.db-test.js'"
+  },
+  "dependencies": {
+    "ajv": "8.20.0",
+    "compression": "1.8.2",
+    "cron-parser": "5.10.7",
+    "express": "5.3.0",
+    "jose": "6.3.1",
+    "pg": "8.23.1",
+    "pg-boss": "12.42.2",
+    "pino": "10.4.0",
+    "yaml": "2.9.1"
+  }
+}

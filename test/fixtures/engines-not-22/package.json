@@ -1,0 +1,16 @@
+{
+  "name": "sample-app",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "vite build",
+    "start": "node server/index.mjs",
+    "dev": "node --watch server/index.mjs"
+  },
+  "dependencies": {
+    "@8loop/app-kit": "github:8loop-ai-employees/app-kit#v1.0.0"
+  }
+}

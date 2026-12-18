@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/8loop-ai-employees/apps-platform/schema/app.schema.json",
+  "title": "An add-on app's app.yaml, in the app's own repo",
+  "description": "Read at deploy time. app and dc give deploy.yml the project and the deploy identity; env and secrets name what the app is given, never a name the platform sets.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "app",
+    "dc"
+  ],
+  "properties": {
+    "app": {
+      "description": "The app's registry name.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,22}[a-z0-9]$",
+      "not": {
+        "pattern": "--"
+      }
+    },
+    "dc": {
+      "description": "The DC the app's registry file is in.",
+      "enum": [
+        "in",
+        "us"
+      ]
+    },
+    "env": {
+      "description": "Non-secret environment, as strings. No name the platform sets.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/builderName"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "secrets": {
+      "description": "The names of the app's secrets, kept in Secret Manager as <app>--<NAME>. Names only, never a value, and no name the platform sets.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/builderName"
+      }
+    },
+    "synthetic": {
+      "description": "Files under a fixtures/ or data/ directory confirmed to hold no real data, as paths relative to the repo's root.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$",
+        "not": {
+          "pattern": "(^|/)\\.\\.?(/|$)"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "builderName": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$",
+      "not": {
+        "$ref": "#/$defs/reservedName"
+      }
+    },
+    "reservedName": {
+      "description": "Every name the platform sets: the platform's environment in the deployer's template, any other OIDC_ name, the platform credentials, APP_ENV, and the names Cloud Run sets. The deployer and app-kit check refuse the same list.",
+      "anyOf": [
+        {
+          "enum": [
+            "PORT",
+            "APP_NAME",
+            "APP_DC",
+            "PUBLIC_URL",
+            "OIDC_ISSUER",
+            "OIDC_CLIENT_ID",
+            "TENANT_ID",
+            "NODE_ENV",
+            "PLATFORM_TICK_SA",
+            "DATABASE_URL",
+            "SESSION_SECRET",
+            "HOOK_SECRET",
+            "APP_ENV",
+            "K_SERVICE",
+            "K_REVISION",
+            "K_CONFIGURATION"
+          ]
+        },
+        {
+          "pattern": "^OIDC_"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+name: deploy
+
+# The deploy every app's own deploy.yml calls. The image recipe and the release hand-off to the
+# deployer are not released yet, so until they are this stops the run with that message rather than
+# leave an app's push to fail on a workflow GitHub cannot find.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: not released yet
+        run: |
+          set -euo pipefail
+          echo "::error::app-kit's deploy is not released yet, so a push to main does not deploy. The app still runs locally with npx app-kit dev."
+          exit 1

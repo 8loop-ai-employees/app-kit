@@ -1,6 +1,5 @@
 name: ci
 
-# Installs and tests the package once there is one; until then, it passes.
 on:
   pull_request:
   push:
@@ -10,22 +9,72 @@ permissions:
   contents: read
 
 jobs:
+  # Terraform's first commit holds only the README and this workflow, and the mirror push brings the
+  # kit after it; every job below runs on any tree with more than those.
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      present: ${{ steps.look.outputs.present }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - id: look
+        name: look for the kit's source
+        run: |
+          set -euo pipefail
+          if [[ -n "$(git ls-files -- ':!README.md' ':!.github/')" ]]; then
+            echo "present=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "::notice::only the bootstrap README and workflow: nothing to test yet"
+            echo "present=false" >>"$GITHUB_OUTPUT"
+          fi
+
   ci:
+    needs: source
+    if: needs.source.outputs.present == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - if: hashFiles('package.json') != ''
-        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
           node-version: 22
       - name: install and test
         run: |
           set -euo pipefail
-          if [[ ! -f package.json ]]; then
-            echo "No package.json yet: nothing to install or test."
-            exit 0
-          fi
           npm ci
-          npm test --if-present
+          npm test
+
+  # The database tests, against PostgreSQL 17 inside the test stage of test/Dockerfile.
+  postgres:
+    needs: source
+    if: needs.source.outputs.present == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: database tests
+        run: |
+          set -euo pipefail
+          docker build --no-cache --progress=plain -f test/Dockerfile --target test .
+
+  # A job whose handler blocks the event loop is stopped by the watchdog thread, under docker run --init.
+  watchdog:
+    needs: source
+    if: needs.source.outputs.present == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: 22
+      - name: watchdog container test
+        run: |
+          set -euo pipefail
+          node test/watchdog/run.mjs

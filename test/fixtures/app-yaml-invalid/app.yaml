@@ -1,0 +1,8 @@
+app: sample-app
+dc: eu
+env:
+  FEATURE_REPORTS: "on"
+secrets:
+  - EIGHTLOOP_API_KEY
+synthetic:
+  - fixtures/patients.json

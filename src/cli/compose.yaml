@@ -1,0 +1,24 @@
+# The local Postgres `app-kit dev` starts. It runs one project per checkout of an app, named
+# app-kit-<app>-<hash of the checkout's path>, so two apps or two checkouts on one machine never
+# share a database, and it picks a free port, bound to 127.0.0.1 only, which is why the database
+# can trust every connection without a password.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: app
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:${APP_KIT_PG_PORT:?app-kit dev sets APP_KIT_PG_PORT}:5432"
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: the image's init server answers on the socket alone, before the real one starts.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d app"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+volumes:
+  data:

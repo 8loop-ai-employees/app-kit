@@ -1,6 +1,6 @@
 {
   "name": "@8loop/app-kit",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "What every 8loop add-on app is built with: its server, sign-in, data, jobs and checks.",
   "license": "UNLICENSED",
   "private": true,
@@ -11,6 +11,7 @@
   "exports": {
     ".": "./src/index.js",
     "./browser": "./src/browser/index.js",
+    "./theme.css": "./src/theme/theme.css",
     "./package.json": "./package.json"
   },
   "bin": {
@@ -18,6 +19,7 @@
   },
   "files": [
     "bin/",
+    "image/",
     "schema/",
     "src/",
     "MIN_VERSION",

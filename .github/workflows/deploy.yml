@@ -1,21 +1,107 @@
 name: deploy
 
-# The deploy every app's own deploy.yml calls. The image recipe and the release hand-off to the
-# deployer are not released yet, so until they are this stops the run with that message rather than
-# leave an app's push to fail on a workflow GitHub cannot find.
+# The deploy every app's own deploy.yml calls on a push to its main. The apps' Workload Identity pool
+# signs an app's repo in only for this file at app-kit's main, so every app deploys through these
+# steps. The image is built from the platform's Dockerfile, this repo's image/Dockerfile, unless the
+# app's app.yaml says `image: own`, when it is the app's own. The app's code runs in one place, that
+# build, inside BuildKit's container, which is given none of the runner's environment; every other step
+# runs the platform's own checkout.
 on:
   workflow_call:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The build's 30 minutes, then the deployer's: 10 to take the release up and 25 to roll it out,
+    # which start again if a contract change rolls it out again.
+    timeout-minutes: 100
     steps:
-      - name: not released yet
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          path: app
+          persist-credentials: false
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: 8loop-ai-employees/app-kit
+          ref: main
+          path: app-kit
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: 22
+      - name: install the kit
+        working-directory: app-kit
         run: |
           set -euo pipefail
-          echo "::error::app-kit's deploy is not released yet, so a push to main does not deploy. The app still runs locally with npx app-kit dev."
-          exit 1
+          npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - id: resolve
+        name: read app.yaml
+        run: |
+          set -euo pipefail
+          node app-kit/deploy/resolve.mjs app
+      - name: app-kit check
+        run: |
+          set -euo pipefail
+          node app-kit/bin/app-kit.js check app
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # No GitHub Actions layer cache: BuildKit hands a cache's token to the frontend an app's own
+      # Dockerfile may name in its `# syntax=` line, and it is the token that requests this job's OIDC
+      # token.
+      # One manifest, with no attestations beside it: the repository's cleanup policy counts versions,
+      # and would count, and could delete, each attestation as one.
+      - name: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        timeout-minutes: 30
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          context: app
+          file: ${{ steps.resolve.outputs.dockerfile }}
+          platforms: linux/amd64
+          load: true
+          tags: ${{ steps.resolve.outputs.image }}:${{ github.sha }}
+          provenance: false
+          sbom: false
+
+      # dep-<app>, through the pool, only now that the app's code has run. The pool refuses a branch
+      # other than main, and dep-<app> trusts the app's registered repo alone.
+      - id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ steps.resolve.outputs.provider }}
+          service_account: ${{ steps.resolve.outputs.service_account }}
+          token_format: access_token
+          create_credentials_file: false
+      - id: push
+        name: push
+        env:
+          TOKEN: ${{ steps.auth.outputs.access_token }}
+          REGISTRY_HOST: ${{ steps.resolve.outputs.registry_host }}
+          IMAGE: ${{ steps.resolve.outputs.image }}
+          TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          printf %s "$TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://$REGISTRY_HOST"
+          trap 'docker logout "https://$REGISTRY_HOST" >/dev/null' EXIT
+          docker push "$IMAGE:$TAG"
+          pushed="$(docker inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:$TAG" | grep -F "$IMAGE@" | head -n 1 || true)"
+          digest="${pushed#"$IMAGE@"}"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::could not read the pushed digest of $IMAGE:$TAG: $pushed"
+            exit 1
+          fi
+          echo "pushed $IMAGE:$TAG as $digest"
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+      - name: release
+        env:
+          ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node app-kit/deploy/release.mjs app

@@ -2,11 +2,13 @@
  * `@8loop/app-kit/browser`: the SPA's side of sign-in. `signIn()` gets an ID token from 8loop
  * through the vendored portals-kit SDK (silently when embedded, by a top-level redirect in a tab of
  * its own), trades it at the app's `/auth/session` for an app session token, and keeps that in
- * memory and in this frame's `sessionStorage`. `apiFetch()` sends it as a bearer.
+ * memory and in this frame's `sessionStorage`. `apiFetch()` sends it as a bearer. `followTheme()`
+ * keeps the app light or dark as 8loop is around it.
  */
 import { AuthError, createAuthClient, isEmbedded } from "./8loop-app-sdk.js";
 
 export * from "./8loop-app-sdk.js";
+export { THEME_REQUEST_TYPE, THEME_TYPE, followTheme } from "./theme.js";
 
 /**
  * `./8loop-app-sdk.js` is `docs/portals-kit/8loop-app-sdk.js` from 8loop at this commit, unchanged;

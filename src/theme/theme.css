@@ -1,0 +1,20 @@
+/*
+ * 8loop's look, for an app's Tailwind v4 stylesheet: `@import "tailwindcss";` then
+ * `@import "@8loop/app-kit/theme.css";`. tokens.css and tailwind-theme.css are 8loop's own
+ * ui/src/design-system/tokens/index.css and _tailwind-theme.css, unchanged, which 8loop's checks hold
+ * equal, so an app takes 8loop's colours, type, radii and shadows, light and dark, with each kit
+ * release. The dark tokens apply under a `dark` class on <html>, which followTheme() from
+ * @8loop/app-kit/browser sets as 8loop's own theme is set.
+ *
+ * Fonts are the app's to install: @fontsource-variable/geist and @fontsource-variable/geist-mono.
+ */
+@import "./tokens.css";
+@import "./tailwind-theme.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+}

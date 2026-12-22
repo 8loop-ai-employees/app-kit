@@ -1,0 +1,7 @@
+# BuildKit reads this one, beside the Dockerfile, in place of any .dockerignore in the app's repo.
+.git
+.github
+**/node_modules
+dist
+**/.env
+**/.env.*

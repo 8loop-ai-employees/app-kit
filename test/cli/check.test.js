@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { after, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { MAX_FILE_BYTES, RULES, check, formatFailure, readMinVersion, runCheck, stripJsComments } from "../../src/cli/check.js";
+import { MAX_FILE_BYTES, RULES, check, formatFailure, readMinVersion, recipeNodeMajor, runCheck, stripJsComments } from "../../src/cli/check.js";
 import { compareVersions, parseVersion } from "../../src/cli/semver.js";
 
 const FIXTURES = fileURLToPath(new URL("../fixtures/", import.meta.url));
@@ -78,9 +78,9 @@ describe("app-kit check", () => {
     ["app-yaml-invalid", RULES.APP_YAML, "app.yaml"],
     ["reserved-env", RULES.RESERVED_ENV, "app.yaml"],
     ["missing-build-script", RULES.SCRIPTS, "package.json"],
-    ["engines-not-22", RULES.ENGINES, "package.json"],
     ["kit-below-minimum", RULES.KIT_VERSION, "package.json"],
     ["dockerfile", RULES.DOCKERFILE, "Dockerfile"],
+    ["engines-newer-node", RULES.ENGINES, "package.json"],
     ["cron-import", RULES.CRON, "server/nightly.mjs"],
     ["server-setinterval", RULES.SET_INTERVAL, "server/poll.mjs"],
     ["auth-login", RULES.LOGIN, "src/login.js"],
@@ -212,19 +212,26 @@ describe("app-kit check", () => {
       assertOnly(await checkFixture(dir), RULES.SCRIPTS, "package.json");
     });
 
-    test("a missing engines.node fails", async () => {
-      const dir = await okWith();
-      await patchJson(dir, "package.json", (p) => delete p.engines);
-      assertOnly(await checkFixture(dir), RULES.ENGINES, "package.json");
+    test("built with the platform's Dockerfile, engines.node may not ask for a newer Node than the recipe's", async () => {
+      const recipe = await recipeNodeMajor();
+      for (const node of [`>=${recipe + 1} <${recipe + 2}`, `<${recipe + 2} >=${recipe + 1}`, `^${recipe + 1}.0.0`, `>${recipe}`]) {
+        const dir = await okWith();
+        await patchJson(dir, "package.json", (p) => (p.engines = { node }));
+        const failures = await checkFixture(dir);
+        assertOnly(failures, RULES.ENGINES, "package.json");
+        assert.match(failures[0].message, new RegExp(`runs Node ${recipe}; admit Node ${recipe}, or set image: own`));
+      }
     });
 
-    for (const range of ["22", "22.x", "^22.12.0", ">=22.12 <23", "~22.4"]) {
-      test(`engines.node "${range}" passes`, async () => {
+    test("built with the platform's Dockerfile, an engines.node the recipe's Node meets, or below it, or none, passes", async () => {
+      const recipe = await recipeNodeMajor();
+      // A ceiling is not held, so a new Node major in the recipe refuses no app.
+      for (const engines of [{ node: `>=${recipe}.12 <${recipe + 1}` }, { node: `>=${recipe - 4} <${recipe - 3}` }, { node: `>=${recipe + 1} || ${recipe}` }, { node: "a range this reader cannot tell" }, undefined]) {
         const dir = await okWith();
-        await patchJson(dir, "package.json", (p) => (p.engines.node = range));
-        assert.deepEqual(await checkFixture(dir), []);
-      });
-    }
+        await patchJson(dir, "package.json", (p) => (p.engines = engines));
+        assert.deepEqual(await checkFixture(dir), [], JSON.stringify(engines));
+      }
+    });
 
     test("a cron library in dependencies fails", async () => {
       const dir = await okWith();
@@ -273,11 +280,47 @@ describe("app-kit check", () => {
   });
 
   describe("source rules", () => {
-    for (const name of ["Dockerfile.dev", "docker/Dockerfile", "api.dockerfile", "Containerfile"]) {
-      test(`${name} fails`, async () => {
+    const OWN_IMAGE = "app: sample-app\ndc: in\nimage: own\n";
+
+    test("built with the platform's Dockerfile, an app's own Dockerfile or .dockerignore at the root fails, a link too", async () => {
+      for (const name of ["Dockerfile", ".dockerignore"]) {
         assertOnly(await checkFixture(await okWith({ [name]: "FROM scratch\n" })), RULES.DOCKERFILE, name);
-      });
-    }
+        const linked = await okWith();
+        await symlink(path.join(FIXTURES, "dockerfile", "Dockerfile"), path.join(linked, name));
+        assertOnly(await checkFixture(linked), RULES.DOCKERFILE, name);
+      }
+      const explicit = await okWith({ "app.yaml": "app: sample-app\ndc: in\nimage: platform\nsynthetic:\n  - fixtures/patients.json\n" });
+      assert.deepEqual(await checkFixture(explicit), [], "image: platform is the default, said out loud");
+    });
+
+    test("built with the platform's Dockerfile, one anywhere but the root is not the image's, and passes", async () => {
+      for (const name of ["docker/Dockerfile", "Dockerfile.dev", "Containerfile"]) {
+        assert.deepEqual(await checkFixture(await okWith({ [name]: "FROM scratch\n" })), [], name);
+      }
+    });
+
+    test("with image: own, the app's Dockerfile at the root passes, and a missing one or a link fails", async () => {
+      const appYaml = `${OWN_IMAGE}synthetic:\n  - fixtures/patients.json\n`;
+      const own = await okWith({ "app.yaml": appYaml, Dockerfile: "FROM scratch\n", ".dockerignore": ".git\n" });
+      assert.deepEqual(await checkFixture(own), []);
+      // Another Node version is the app's own business.
+      await patchJson(own, "package.json", (p) => (p.engines = { node: ">=24 <25" }));
+      assert.deepEqual(await checkFixture(own), []);
+
+      const missing = await okWith({ "app.yaml": appYaml, "docker/Dockerfile": "FROM scratch\n" });
+      assertOnly(await checkFixture(missing), RULES.DOCKERFILE, "Dockerfile");
+
+      const linked = await okWith({ "app.yaml": appYaml });
+      await symlink(path.join(FIXTURES, "dockerfile", "Dockerfile"), path.join(linked, "Dockerfile"));
+      assertOnly(await checkFixture(linked), RULES.DOCKERFILE, "Dockerfile");
+    });
+
+    test("an image that is neither platform nor own fails app.yaml alone, whatever Dockerfile is there", async () => {
+      for (const files of [{}, { Dockerfile: "FROM scratch\n" }]) {
+        const dir = await okWith({ "app.yaml": "app: sample-app\ndc: in\nimage: Dockerfile\nsynthetic:\n  - fixtures/patients.json\n", ...files });
+        assertOnly(await checkFixture(dir), RULES.APP_YAML, "app.yaml");
+      }
+    });
 
     for (const [label, code] of [
       ["require", 'const { CronJob } = require("cron");\n'],
@@ -361,7 +404,6 @@ describe("app-kit check", () => {
     const bad = 'import cron from "node-cron";\nsetInterval(() => {}, 1);\ndocument.cookie = "a";\n';
     const dir = await okWith({
       "node_modules/x/server/index.js": bad,
-      "node_modules/x/Dockerfile": "FROM scratch\n",
       ".git/objects/big": Buffer.alloc(MAX_FILE_BYTES + 1),
       "dist/assets/app.js": bad,
       "dist/data/x.json": "{}",

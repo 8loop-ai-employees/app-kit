@@ -81,5 +81,9 @@ export function createLogger(destination) {
   );
 }
 
-/** The app's logger: JSON lines on stdout, one per call. */
-export const log = createLogger();
+/**
+ * The app's logger: JSON lines on stdout, one per call. Each line is written before the call returns:
+ * pino's default writes on the event loop, so a job that blocks the loop would hold back its own
+ * `job.started` until the watchdog killed the process, and lose it.
+ */
+export const log = createLogger(pino.destination({ dest: 1, sync: true }));

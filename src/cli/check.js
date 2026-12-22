@@ -10,20 +10,42 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { LineCounter, parseDocument } from "yaml";
-import { compareVersions, parseVersion, rangeIsMajor } from "./semver.js";
+import { compareVersions, lowestMajor, parseVersion } from "./semver.js";
 
 const KIT_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 export const SCHEMA_PATH = path.join(KIT_ROOT, "schema", "app.schema.json");
 export const MIN_VERSION_PATH = path.join(KIT_ROOT, "MIN_VERSION");
+
+/**
+ * The kit release an app's package.json depends on, as X.Y.Z; null unless it names a release tag.
+ * @param {any} pkg
+ */
+export function kitVersion(pkg) {
+  const spec = pkg?.dependencies?.[KIT_PACKAGE];
+  return typeof spec === "string" ? (KIT_SPEC.exec(spec.trim())?.[1].slice(1) ?? null) : null;
+}
+
+/**
+ * Which Dockerfile the deploy builds an app's image from: `own`, the one at the root of its repo, only
+ * when app.yaml says so; otherwise `platform`, the kit's `image/Dockerfile`.
+ * @param {unknown} appYaml app.yaml's parsed value
+ * @returns {"platform" | "own"}
+ */
+export function imageSource(appYaml) {
+  return isPlainObject(appYaml) && /** @type {any} */ (appYaml).image === "own" ? "own" : "platform";
+}
+
+/** The platform's recipe, which deploy.yml builds an app with unless its app.yaml says `image: own`. */
+export const PLATFORM_DOCKERFILE = path.join(KIT_ROOT, "image", "Dockerfile");
 
 /** The rules, by the name each failure carries. */
 export const RULES = /** @type {const} */ ({
   APP_YAML: "app-yaml",
   RESERVED_ENV: "reserved-env",
   SCRIPTS: "package-scripts",
-  ENGINES: "engines-node",
   KIT_VERSION: "kit-version",
-  DOCKERFILE: "no-dockerfile",
+  DOCKERFILE: "dockerfile",
+  ENGINES: "node-engines",
   CRON: "no-cron-library",
   SET_INTERVAL: "no-server-setinterval",
   LOGIN: "no-auth-login",
@@ -34,10 +56,11 @@ export const RULES = /** @type {const} */ ({
 });
 
 export const MAX_FILE_BYTES = 1024 * 1024;
-const NODE_MAJOR = 22;
 const KIT_PACKAGE = "@8loop/app-kit";
 const KIT_SPEC = /^(?:github:)?8loop-ai-employees\/app-kit#(v\d+\.\d+\.\d+)$/;
 const SERVER_ENTRY = "server/index.mjs";
+const DOCKERFILE = "Dockerfile";
+const DOCKERIGNORE = ".dockerignore";
 const SKIPPED_DIRS = new Set(["node_modules", ".git", "dist"]);
 const CODE_EXT = new Set([".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".vue", ".svelte"]);
 const HTML_EXT = new Set([".html", ".htm"]);
@@ -66,13 +89,46 @@ export async function check(dir, options = {}) {
   const byPath = new Map(files.map((f) => [f.rel, f]));
 
   const appYaml = await checkAppYaml(root, byPath, fail);
-  await checkPackageJson(root, byPath, fail, options.minVersion ?? (await readMinVersion()));
+  const pkg = await checkPackageJson(root, byPath, fail, options.minVersion ?? (await readMinVersion()));
+
+  if (appYaml.image === "own") {
+    // A link is not among the files, so a Dockerfile pointing out of the app's repo counts as missing.
+    if (!byPath.has(DOCKERFILE)) {
+      fail(
+        RULES.DOCKERFILE,
+        DOCKERFILE,
+        "is missing, or is not a regular file; app.yaml says image: own, so the deploy builds the app's image from it, and app-kit's image/Dockerfile is one to start from",
+      );
+    }
+  } else if (appYaml.image === "platform") {
+    // The platform's recipe brings its own ignore file, so neither of these would be read: one left
+    // here reads as the image's recipe when it is not. A link counts too.
+    for (const name of [DOCKERFILE, DOCKERIGNORE]) {
+      if (await exists(path.join(root, name))) {
+        fail(
+          RULES.DOCKERFILE,
+          name,
+          "is not used: the deploy builds this app with the platform's Dockerfile; delete it, or set image: own in app.yaml to build the app's own",
+        );
+      }
+    }
+    // Only the floor: an app that needs a newer Node than the recipe's would boot and fail later, on
+    // the first call to what that Node added. A ceiling is not held, so that a new Node major in the
+    // recipe reaches every app instead of refusing each until it edits its engines.
+    const engines = pkg?.engines?.node;
+    const floor = typeof engines === "string" ? lowestMajor(engines) : null;
+    const recipe = await recipeNodeMajor();
+    if (floor !== null && floor > recipe) {
+      fail(
+        RULES.ENGINES,
+        "package.json",
+        `engines.node is "${engines}", which asks for Node ${floor} or later, and the platform's Dockerfile runs Node ${recipe}; admit Node ${recipe}, or set image: own in app.yaml to build with the Node the app needs`,
+      );
+    }
+  }
 
   for (const f of files) {
     const base = path.posix.basename(f.rel);
-    if (/^(dockerfile|containerfile)(\..+)?$/i.test(base) || /\.(dockerfile|containerfile)$/i.test(base)) {
-      fail(RULES.DOCKERFILE, f.rel, "an app repo has no Dockerfile; the platform builds every app with one recipe");
-    }
     if (f.size > MAX_FILE_BYTES) {
       fail(RULES.FILE_SIZE, f.rel, `the file is ${f.size} bytes, over the 1 MB (${MAX_FILE_BYTES} bytes) limit`);
     }
@@ -126,8 +182,26 @@ export async function runCheck(args, io = {}) {
   return 0;
 }
 
+/** The Node major the platform's recipe runs, from its `FROM node:<major>` lines. */
+export async function recipeNodeMajor() {
+  const majors = new Set([...(await readFile(PLATFORM_DOCKERFILE, "utf8")).matchAll(/^FROM node:(\d+)\b/gm)].map((m) => Number(m[1])));
+  if (majors.size !== 1) throw new Error(`the platform's Dockerfile names ${majors.size} Node majors, not one`);
+  return [...majors][0];
+}
+
 export async function readMinVersion() {
   return (await readFile(MIN_VERSION_PATH, "utf8")).trim();
+}
+
+/** @param {string} file whether anything, a link included, is there */
+async function exists(file) {
+  try {
+    await lstat(file);
+    return true;
+  } catch (err) {
+    if (/** @type {NodeJS.ErrnoException} */ (err).code === "ENOENT") return false;
+    throw err;
+  }
 }
 
 /**
@@ -174,12 +248,15 @@ function loadValidators() {
 /**
  * app.yaml parses and validates. A reserved name is reported by its own rule, so it is taken out
  * before the schema sees the file.
- * @returns {Promise<{ synthetic: Set<string> | null }>} null when app.yaml is missing or does not
- *   parse: which files it lists is then unknown, and its own failure already stops the deploy.
+ * @returns {Promise<{ synthetic: Set<string> | null, image: "platform" | "own" | null }>} synthetic is
+ *   null when app.yaml is missing, is over MAX_FILE_BYTES or does not parse; image is null then too,
+ *   and when app.yaml's image is neither platform nor own. What it says is then unknown, and its own
+ *   failure already stops the deploy.
  */
 async function checkAppYaml(root, byPath, fail) {
   const file = "app.yaml";
-  const unknown = { synthetic: null };
+  /** @type {{ synthetic: Set<string> | null, image: "platform" | "own" | null }} */
+  const unknown = { synthetic: null, image: null };
   if (!byPath.has(file)) {
     fail(RULES.APP_YAML, file, "app.yaml is missing; it names the app and its DC");
     return unknown;
@@ -233,7 +310,8 @@ async function checkAppYaml(root, byPath, fail) {
   }
 
   const synthetic = isPlainObject(value) && Array.isArray(value.synthetic) ? value.synthetic.filter((s) => typeof s === "string") : [];
-  return { synthetic: new Set(synthetic) };
+  const image = isPlainObject(value) && value.image !== undefined && !["platform", "own"].includes(value.image) ? null : imageSource(value);
+  return { synthetic: new Set(synthetic), image };
 }
 
 function lineOfKey(doc, lineCounter, mapPath, key) {
@@ -243,34 +321,27 @@ function lineOfKey(doc, lineCounter, mapPath, key) {
   return range ? lineCounter.linePos(range[0]).line : undefined;
 }
 
+/** @returns {Promise<any>} package.json's parsed value; null when it is missing, too big or does not parse */
 async function checkPackageJson(root, byPath, fail, minVersion) {
   const file = "package.json";
   if (!byPath.has(file)) {
     fail(RULES.SCRIPTS, file, "package.json is missing; it needs the build and start scripts");
-    fail(RULES.ENGINES, file, `package.json is missing; it needs engines.node for Node ${NODE_MAJOR}`);
     fail(RULES.KIT_VERSION, file, `package.json is missing; it needs ${KIT_PACKAGE} at v${minVersion} or later`);
-    return;
+    return null;
   }
-  if (byPath.get(file).size > MAX_FILE_BYTES) return;
+  if (byPath.get(file).size > MAX_FILE_BYTES) return null;
   let pkg;
   try {
     pkg = JSON.parse(await readFile(path.join(root, file), "utf8"));
   } catch (err) {
     fail(RULES.SCRIPTS, file, `does not parse as JSON: ${/** @type {Error} */ (err).message}`);
-    return;
+    return null;
   }
   const scripts = isPlainObject(pkg.scripts) ? pkg.scripts : {};
   for (const name of ["build", "start"]) {
     if (typeof scripts[name] !== "string" || !scripts[name].trim()) {
-      fail(RULES.SCRIPTS, file, `scripts.${name} is missing; the platform's build runs npm run build and the image starts the server`);
+      fail(RULES.SCRIPTS, file, `scripts.${name} is missing; every app has a build and a start script`);
     }
-  }
-
-  const engine = isPlainObject(pkg.engines) ? pkg.engines.node : undefined;
-  if (typeof engine !== "string") {
-    fail(RULES.ENGINES, file, `engines.node is missing; it must admit Node ${NODE_MAJOR} only, as ">=${NODE_MAJOR} <${NODE_MAJOR + 1}"`);
-  } else if (!rangeIsMajor(engine, NODE_MAJOR)) {
-    fail(RULES.ENGINES, file, `engines.node is "${engine}"; it must admit Node ${NODE_MAJOR} only, as ">=${NODE_MAJOR} <${NODE_MAJOR + 1}"`);
   }
 
   const deps = isPlainObject(pkg.dependencies) ? pkg.dependencies : {};
@@ -298,6 +369,7 @@ async function checkPackageJson(root, byPath, fail, minVersion) {
       }
     }
   }
+  return pkg;
 }
 
 /** One pattern per way a cookie gets set. */
@@ -387,7 +459,7 @@ function scanSource(rel, text, fail) {
 async function checkServerEntry(byPath, fail) {
   const entry = byPath.get(SERVER_ENTRY);
   if (!entry) {
-    fail(RULES.CREATE_APP, SERVER_ENTRY, "is missing; the platform's image runs node server/index.mjs, built with the kit's createApp()");
+    fail(RULES.CREATE_APP, SERVER_ENTRY, "is missing; it is the app's server, built with the kit's createApp()");
     return;
   }
   if (entry.size > MAX_FILE_BYTES) return;

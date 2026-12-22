@@ -1,0 +1,836 @@
+/*
+ * ============================================================================
+ *  DESIGN SYSTEM TOKENS
+ * ============================================================================
+ *
+ *  A complete design-token file for a shadcn/ui-based product.
+ *  Built on OKLCH color space, variable fonts, and CSS custom properties.
+ *
+ *  FONT STRATEGY
+ *  ─────────────
+ *  Single-font product. Geist Sans is used everywhere — headings, body,
+ *  labels, captions, blockquotes, everything. No serif, no Google Fonts.
+ *
+ *  Fonts are loaded via Fontsource (CSS-only, framework-agnostic).
+ *  No @font-face blocks or self-hosted woff2 files needed.
+ *  Install: `pnpm add @fontsource-variable/geist @fontsource-variable/geist-mono`
+ *  Import in your entry file (e.g. main.tsx):
+ *    import "@fontsource-variable/geist";
+ *    import "@fontsource-variable/geist-mono";
+ *  Note: Vercel's `geist` npm package only works in Next.js; we use
+ *  Fontsource so the same fonts work in Vite, Storybook, and tests.
+ *
+ *  Geist Mono is used sparingly (~3–4% of UI surface) for technical
+ *  identifiers only: IDs, tokens, file paths, code snippets, hashes,
+ *  and similar machine-readable strings.
+ *
+ *  If Geist fails to load, the fallback chain targets native platform
+ *  fonts: SF Pro (macOS/iOS) → Segoe UI (Windows) → system-ui.
+ *
+ *  TYPOGRAPHY ROLES  (aligned with shadcn/ui Base UI typography)
+ *  ─────────────────
+ *  Reference: https://ui.shadcn.com/docs/components/base/typography
+ *
+ *     Role              Size         Weight  Tracking    Leading  Notes
+ *     ────────────      ──────────   ──────  ─────────   ───────  ─────────────────
+ *     h1                2.25rem      600     -0.025em    1.1      font-semibold
+ *     h2                1.875rem     600     -0.025em    1.15     + border-bottom
+ *     h3                1.5rem       600     -0.025em    1.25
+ *     h4                1.25rem      600     -0.025em    1.3
+ *     p                 1rem         400     normal      1.75     leading-7 (28px)
+ *     Lead              1.25rem      400     normal      1.6      muted color
+ *     Large             1.125rem     600     normal      1.4      semibold utility
+ *     Small             0.875rem     500     normal      1.0      leading-none
+ *     Muted             0.875rem     400     normal      1.6      muted color
+ *     Blockquote        inherit      400     normal      inherit  border-l-2, pl-6
+ *     Inline Code       0.875rem     600     normal      1.5      font-mono, bg-muted
+ *     Overline / Label  0.75rem      600     0.05em      1.4      uppercase
+ *
+ *  STRUCTURE
+ *  ─────────
+ *  Sections 1–5 all live inside the same :root block so non-color tokens
+ *  (radius, spacing, typography, shadows) inherit alongside the light palette.
+ *  The .dark mirror lives in its own .dark block immediately after :root.
+ *
+ *  1. Color Tokens (Light)    — :root, the default / light palette
+ *  2. Radius Tokens           — border-radius scale (in :root)
+ *  3. Spacing Tokens          — margin, padding, gap scale (in :root, 4px grid)
+ *  4. Typography Tokens       — font stacks, type scale, role mappings (in :root)
+ *  5. Shadow Tokens           — elevation / depth scale (in :root)
+ *  6. Color Tokens (Dark)     — .dark class overrides (complete mirror)
+ *  7. Base Styles             — html/body reset + ::selection
+ *  8. Prose Styles            — scoped element typography (.prose class)
+ *
+ *  USAGE
+ *  ─────
+ *  Import this file at the root of your project. Every token is a CSS
+ *  custom property on :root so components reference them via var(--name).
+ *  Override --primary to introduce a brand hue across the entire system.
+ *
+ *  Element-level typography (headings, paragraphs, lists, tables, etc.)
+ *  is scoped to the .prose class so it won't bleed into shadcn components
+ *  like <DialogTitle> or <CardHeader>. Wrap content areas with
+ *  <div class="prose"> to opt in.
+ *
+ * ============================================================================
+ */
+
+/* ============================================================================
+ *  1. COLOR TOKENS — Light theme (default)
+ * ============================================================================
+ *  Neutral-only system using OKLCH color space.
+ *  Zero-saturation greys by default; override --primary to add a brand hue.
+ *
+ *  Naming convention:
+ *    --<surface>              background color of that surface
+ *    --<surface>-foreground   text / icon color on that surface
+ * ============================================================================
+ */
+
+:root {
+  /* --- Core Surfaces ---------------------------------------------------- */
+  --background: oklch(1 0 0); /* #ffffff — page bg      */
+  --foreground: oklch(0.145 0 0); /* near-black — body text */
+
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+
+  /* --- Sunken / Inset Surfaces ------------------------------------------ */
+  --surface: oklch(0.98 0 0); /* code blocks, inset areas */
+  --surface-foreground: oklch(0.145 0 0);
+
+  --code: var(--surface);
+  --code-foreground: var(--surface-foreground);
+  --code-highlight: oklch(0.96 0 0); /* active-line highlight    */
+  --code-number: oklch(0.56 0 0); /* line numbers             */
+
+  /* --- Interactive / Brand ---------------------------------------------- */
+  --primary: oklch(0.205 0 0); /* buttons, links           */
+  --primary-foreground: oklch(0.985 0 0);
+
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+
+  /* --- Muted / Hint Text ------------------------------------------------ */
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0); /* placeholder, captions    */
+
+  /* --- Table row hover ---------------------------------------------------
+   * OPAQUE on purpose. A translucent row hover cannot be reproduced by a
+   * sticky/pinned cell: the cell needs its own fill so scrolling columns can't
+   * show through it, and a second translucent layer composites over the row's,
+   * painting that one cell visibly darker than the rest of the band.
+   *
+   * `color-mix` reproduces exactly what `bg-muted/50` over the page used to
+   * compute to — Tailwind emits the same oklab mix for `/50` — so this is the
+   * identical colour with the translucency removed, and it stays correct if
+   * `--muted` or `--background` ever change. */
+  --row-hover: color-mix(in oklab, var(--muted) 50%, var(--background));
+
+  /* --- Destructive / Danger ---------------------------------------------
+   * Foreground is pure white for WCAG AA contrast against the red bg
+   * (previously oklch(0.97 0.01 17) ≈ 3.6:1, below the 4.5:1 threshold). */
+  --destructive: oklch(0.577 0.245 27.325); /* red bg               */
+  --destructive-foreground: oklch(1 0 0); /* pure white, ~5.5:1 vs bg */
+
+  /* --- Semantic Status: Success / Warning / Info ------------------------
+   * Colored text/icon tokens for status surfaces (call outcome, call status,
+   * direction). Base values are tuned to read as text on --background; the
+   * -foreground variants are for when the hue is used as a fill (badges).
+   * Success is also used for positive icons elsewhere. */
+  /* -700 shades, not -600: the base tokens double as text colours
+   * (text-success on call outcomes etc.), and the -600 equivalents sat at
+   * 2.9–4.3:1 against white — below the 4.5:1 WCAG AA minimum for normal
+   * text. green-700 ≈ 4.9:1, yellow-700 ≈ 4.9:1, blue-700 ≈ 6.8:1. */
+  --success: oklch(0.527 0.154 150.069); /* green-700  */
+  --success-foreground: oklch(1 0 0); /* white on green fill, ~4.9:1 */
+
+  --warning: oklch(0.554 0.135 66.442); /* yellow-700 */
+  --warning-foreground: oklch(
+    1 0 0
+  ); /* white on the darker fill, ~4.9:1
+                                         (near-black only reached ~4.0:1) */
+
+  --info: oklch(0.488 0.243 264.376); /* blue-700   */
+  --info-foreground: oklch(1 0 0); /* white on blue fill */
+
+  /* --- Borders & Rings --------------------------------------------------
+   * Focus ring darkened from oklch(0.708) to oklch(0.45) for better visibility
+   * of the outline-ring/50 utility against a white background. Re-verify with
+   * a contrast checker before claiming WCAG 2.2 SC 1.4.11 (3:1) compliance —
+   * /50 opacity over white reduces effective contrast significantly. */
+  --border: oklch(0.922 0 0); /* hairline dividers        */
+  /* Fainter hairline (~#F0F0F0) that sits between --muted (~#F5F5F5) and
+   * --border (~#E5E5E5) — for surfaces that want a softer line than the
+   * default border without disappearing into a muted fill. */
+  --border-subtle: oklch(0.955 0 0);
+  --input: oklch(0.922 0 0); /* input field borders      */
+  --ring: oklch(0.45 0 0); /* focus rings              */
+
+  /* --- Selection --------------------------------------------------------
+   * Light blue tint matches platform conventions (macOS / Windows) and
+   * keeps selected text legible. Previous near-black bg made selected
+   * text disappear until release. */
+  --selection: oklch(0.85 0.08 250);
+  --selection-foreground: oklch(0.145 0 0);
+
+  /* --- Charts (monochrome blue ramp) ------------------------------------ */
+  --chart-1: oklch(0.809 0.105 251.813);
+  --chart-2: oklch(0.623 0.214 259.815);
+  --chart-3: oklch(0.546 0.245 262.881);
+  --chart-4: oklch(0.488 0.243 264.376);
+  --chart-5: oklch(0.424 0.199 265.638);
+
+  /* --- Sidebar ---------------------------------------------------------- */
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+
+  /* ============================================================================
+ *  2. RADIUS TOKENS
+ * ============================================================================
+ *  A single --radius base value drives the entire scale via calc().
+ *  Change --radius once and every corner in the system updates.
+ *
+ *     Token          Computed    Typical Use
+ *     ──────────     ────────    ─────────────────────────────
+ *     --radius-sm     ~6px      Inline code, badges, chips
+ *     --radius-md     ~8px      Inputs, small cards
+ *     --radius-lg     10px      Cards, dialogs (base value)
+ *     --radius-xl     ~14px     Large cards, hero sections
+ *     --radius-2xl    ~18px     Modals, popovers
+ *     --radius-3xl    ~22px     Full-bleed panels
+ *     --radius-4xl    ~26px     Pill buttons, avatars
+ * ============================================================================
+ */
+
+  --radius: 0.625rem; /* 10px base             */
+  --radius-sm: calc(var(--radius) * 0.6); /* ~6px                  */
+  --radius-md: calc(var(--radius) * 0.8); /* ~8px                  */
+  --radius-lg: var(--radius); /* 10px                  */
+  --radius-xl: calc(var(--radius) * 1.4); /* ~14px                 */
+  --radius-2xl: calc(var(--radius) * 1.8); /* ~18px                 */
+  --radius-3xl: calc(var(--radius) * 2.2); /* ~22px                 */
+  --radius-4xl: calc(var(--radius) * 2.6); /* ~26px                 */
+
+  /* ============================================================================
+ *  3. SPACING TOKENS
+ * ============================================================================
+ *  Based on a 4px (0.25rem) grid, aligned with Tailwind's spacing scale.
+ *  Use these for all padding, margin, gap, and layout spacing so the
+ *  entire product stays on a consistent rhythm.
+ *
+ *     Token          Value       Px     Tailwind    Typical Use
+ *     ──────────     ─────────   ────   ────────    ──────────────────────────
+ *     --space-0      0           0px    p-0         Reset / flush
+ *     --space-0-5    0.125rem    2px    p-0.5       Hairline inner padding
+ *     --space-1      0.25rem     4px    p-1         Tight inner padding
+ *     --space-1-5    0.375rem    6px    p-1.5       Badge / chip padding
+ *     --space-2      0.5rem      8px    p-2         Input padding, icon gaps
+ *     --space-2-5    0.625rem    10px   p-2.5       Compact card padding
+ *     --space-3      0.75rem     12px   p-3         Button padding, small gaps
+ *     --space-3-5    0.875rem    14px   p-3.5       Between-label spacing
+ *     --space-4      1rem        16px   p-4         Standard card padding
+ *     --space-5      1.25rem     20px   p-5         Section inner padding
+ *     --space-6      1.5rem      24px   p-6         Card body, paragraph gap
+ *     --space-7      1.75rem     28px   p-7         Generous inner padding
+ *     --space-8      2rem        32px   p-8         Large card / modal padding
+ *     --space-9      2.25rem     36px   p-9         —
+ *     --space-10     2.5rem      40px   p-10        Section gaps
+ *     --space-11     2.75rem     44px   p-11        —
+ *     --space-12     3rem        48px   p-12        Page section spacing
+ *     --space-14     3.5rem      56px   p-14        Major section breaks
+ *     --space-16     4rem        64px   p-16        Hero / page-level padding
+ *     --space-20     5rem        80px   p-20        Large section breaks
+ *     --space-24     6rem        96px   p-24        Hero top/bottom padding
+ *     --space-32     8rem        128px  p-32        Full-bleed section spacing
+ * ============================================================================
+ */
+
+  --space-0: 0;
+  --space-0-5: 0.125rem; /* 2px                   */
+  --space-1: 0.25rem; /* 4px                   */
+  --space-1-5: 0.375rem; /* 6px                   */
+  --space-2: 0.5rem; /* 8px                   */
+  --space-2-5: 0.625rem; /* 10px                  */
+  --space-3: 0.75rem; /* 12px                  */
+  --space-3-5: 0.875rem; /* 14px                  */
+  --space-4: 1rem; /* 16px                  */
+  --space-5: 1.25rem; /* 20px                  */
+  --space-6: 1.5rem; /* 24px                  */
+  --space-7: 1.75rem; /* 28px                  */
+  --space-8: 2rem; /* 32px                  */
+  --space-9: 2.25rem; /* 36px                  */
+  --space-10: 2.5rem; /* 40px                  */
+  --space-11: 2.75rem; /* 44px                  */
+  --space-12: 3rem; /* 48px                  */
+  --space-14: 3.5rem; /* 56px                  */
+  --space-16: 4rem; /* 64px                  */
+  --space-20: 5rem; /* 80px                  */
+  --space-24: 6rem; /* 96px                  */
+  --space-32: 8rem; /* 128px                 */
+
+  /* ============================================================================
+ *  4. TYPOGRAPHY TOKENS
+ * ============================================================================
+ *
+ *  Font Stacks
+ *  ───────────
+ *  Only two stacks exist in this system:
+ *
+ *    --font-sans   Primary. Used for ALL UI text. Geist Sans with
+ *                  platform-native fallbacks:
+ *                  macOS/iOS → SF Pro via -apple-system
+ *                  Windows   → Segoe UI
+ *                  Other     → system-ui (resolves to the OS default)
+ *
+ *    --font-mono   Secondary. Used ONLY for technical identifiers:
+ *                  file IDs, tokens, hashes, code snippets, API keys.
+ *                  Expect ~3–4% of total UI surface.
+ *                  Geist Mono with platform-native mono fallbacks:
+ *                  macOS → SF Mono via ui-monospace
+ *                  Windows → Cascadia Mono / Consolas
+ *
+ *  There is no --font-serif or --font-heading. Everything is --font-sans.
+ *
+ *  Type Scale (maps to Tailwind's default text-* utilities)
+ *  ──────────
+ *    Token           Size      Px     Tailwind Class
+ *    ──────────      ──────    ────   ──────────────
+ *    --text-xs       0.75rem   12px   text-xs
+ *    --text-sm       0.875rem  14px   text-sm
+ *    --text-base     1rem      16px   text-base
+ *    --text-lg       1.125rem  18px   text-lg
+ *    --text-xl       1.25rem   20px   text-xl
+ *    --text-2xl      1.5rem    24px   text-2xl
+ *    --text-3xl      1.875rem  30px   text-3xl
+ *    --text-4xl      2.25rem   36px   text-4xl
+ *    --text-5xl      3rem      48px   text-5xl
+ *    --text-6xl      3.75rem   60px   text-6xl
+ * ============================================================================
+ */
+
+  /* Font stacks — two only, no serif.
+     "Geist Variable" / "Geist Mono Variable" are the family names
+     registered by the @fontsource-variable/geist packages.
+     Plain "Geist" / "Geist Mono" kept as fallbacks for other distributions. */
+  --font-sans:
+    "Geist Variable", "Geist", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-mono:
+    "Geist Mono Variable", "Geist Mono", ui-monospace, "Cascadia Mono",
+    Consolas, monospace;
+
+  /* Type scale */
+  --text-xs: 0.75rem; /* 12px */
+  --text-sm: 0.875rem; /* 14px */
+  --text-base: 1rem; /* 16px */
+  --text-lg: 1.125rem; /* 18px */
+  --text-xl: 1.25rem; /* 20px */
+  --text-2xl: 1.5rem; /* 24px */
+  --text-3xl: 1.875rem; /* 30px */
+  --text-4xl: 2.25rem; /* 36px */
+  --text-5xl: 3rem; /* 48px */
+  --text-6xl: 3.75rem; /* 60px */
+
+  /* --- Role-Based Typography Tokens -------------------------------------
+   *
+   *  Aligned with shadcn/ui Base UI typography component.
+   *  Ref: https://ui.shadcn.com/docs/components/base/typography
+   *
+   *  All roles use --font-sans (Geist Sans) except Inline Code which
+   *  uses --font-mono (Geist Mono).
+   *
+   *  shadcn uses a single tracking-tight (-0.025em) for ALL headings.
+   *  We match that exactly rather than using per-level tracking values.
+   *
+   *  Role              Tailwind Source                        Size       Wt   Tracking   Leading
+   *  ────────────      ──────────────────────────────────     ────────   ───  ─────────  ───────
+   *  h1                text-4xl font-semibold tracking-tight  2.25rem   600  -0.025em   1.1
+   *  h2                text-3xl font-semibold tracking-tight  1.875rem  600  -0.025em   1.15
+   *  h3                text-2xl font-semibold tracking-tight  1.5rem    600  -0.025em   1.25
+   *  h4                text-xl font-semibold tracking-tight   1.25rem   600  -0.025em   1.3
+   *  p                 leading-7                              1rem      400  normal     1.75
+   *  Lead              text-xl text-muted-foreground          1.25rem   400  normal     1.6
+   *  Large             text-lg font-semibold                  1.125rem  600  normal     1.4
+   *  Small             text-sm leading-none font-medium       0.875rem  500  normal     1.0
+   *  Muted             text-sm text-muted-foreground          0.875rem  400  normal     1.6
+   *  Blockquote        border-l-2 pl-6 italic                 inherit   400  normal     inherit
+   *  Inline Code       font-mono text-sm font-semibold       0.875rem  600  normal     1.5
+   *  Overline/Label    (custom addition)                      0.75rem   600  0.05em     1.4
+   *  --------------------------------------------------------------------- */
+
+  /* Shared heading tracking — all h1–h4 use tracking-tight */
+  --tracking-tight: -0.025em;
+
+  /* h1 — page-level title (text-4xl font-semibold tracking-tight) */
+  --font-h1-size: var(--text-4xl); /* 2.25rem / 36px        */
+  --font-h1-weight: 600; /* font-semibold         */
+  --font-h1-tracking: var(--tracking-tight);
+  --font-h1-leading: 1.1;
+
+  /* h2 — section heading (text-3xl font-semibold tracking-tight) */
+  --font-h2-size: var(--text-3xl); /* 1.875rem / 30px       */
+  --font-h2-weight: 600; /* font-semibold         */
+  --font-h2-tracking: var(--tracking-tight);
+  --font-h2-leading: 1.15;
+
+  /* h3 — subsection heading (text-2xl font-semibold tracking-tight) */
+  --font-h3-size: var(--text-2xl); /* 1.5rem / 24px         */
+  --font-h3-weight: 600; /* font-semibold         */
+  --font-h3-tracking: var(--tracking-tight);
+  --font-h3-leading: 1.25;
+
+  /* h4 — card / minor heading (text-xl font-semibold tracking-tight) */
+  --font-h4-size: var(--text-xl); /* 1.25rem / 20px        */
+  --font-h4-weight: 600; /* font-semibold         */
+  --font-h4-tracking: var(--tracking-tight);
+  --font-h4-leading: 1.3;
+
+  /* p — body paragraph (leading-7 = 28px on 16px base = 1.75) */
+  --font-body-size: var(--text-base); /* 1rem / 16px           */
+  --font-body-weight: 400;
+  --font-body-tracking: normal;
+  --font-body-leading: 1.75; /* leading-7 (28px)      */
+
+  /* Lead — intro / subtitle (text-xl text-muted-foreground) */
+  --font-lead-size: var(--text-xl); /* 1.25rem / 20px        */
+  --font-lead-weight: 400;
+  --font-lead-tracking: normal;
+  --font-lead-leading: 1.6;
+
+  /* Large — emphasized utility text (text-lg font-semibold) */
+  --font-large-size: var(--text-lg); /* 1.125rem / 18px       */
+  --font-large-weight: 600; /* font-semibold         */
+  --font-large-tracking: normal;
+  --font-large-leading: 1.4;
+
+  /* Small — form labels, metadata (text-sm leading-none font-medium) */
+  --font-small-size: var(--text-sm); /* 0.875rem / 14px       */
+  --font-small-weight: 500; /* font-medium           */
+  --font-small-tracking: normal;
+  --font-small-leading: 1; /* leading-none          */
+
+  /* Muted — hint / helper text (text-sm text-muted-foreground) */
+  --font-muted-size: var(--text-sm); /* 0.875rem / 14px       */
+  --font-muted-weight: 400;
+  --font-muted-tracking: normal;
+  --font-muted-leading: 1.6;
+
+  /* Inline Code — IDs, tokens, snippets (font-mono text-sm font-semibold) */
+  --font-code-size: var(--text-sm); /* 0.875rem / 14px       */
+  --font-code-weight: 600; /* font-semibold         */
+  --font-code-tracking: normal;
+  --font-code-leading: 1.5;
+
+  /* Blockquote — pull-quotes, testimonials (border-l-2 pl-6 italic) */
+  --font-quote-weight: 400;
+  --font-quote-tracking: normal;
+  /* Size and leading inherit from parent (usually body) */
+
+  /* Overline / Label — custom role, not in shadcn defaults */
+  --font-overline-size: var(--text-xs); /* 0.75rem / 12px        */
+  --font-overline-weight: 600;
+  --font-overline-tracking: 0.05em;
+  --font-overline-leading: 1.4;
+
+  /* ============================================================================
+ *  5. SHADOW TOKENS
+ * ============================================================================
+ *  Tailwind-compatible elevation scale.
+ *  Used sparingly — mostly shadow-xs for subtle lifts.
+ *
+ *     Token          Use Case
+ *     ──────────     ──────────────────────────────────
+ *     --shadow-xs    Default card lift, input focus
+ *     --shadow-sm    Dropdowns, tooltips
+ *     --shadow-md    Floating action buttons
+ *     --shadow-lg    Modals, dialogs
+ *     --shadow-xl    Popovers, overlays
+ *     --shadow-2xl   Hero cards, dramatic lift
+ * ============================================================================
+ */
+
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --shadow-lg:
+    0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --shadow-xl:
+    0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+  --shadow-2xl: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+} /* end :root */
+
+/* ============================================================================
+ *  6. COLOR TOKENS — Dark theme
+ * ============================================================================
+ *  Applied via the .dark class on <html> or <body>.
+ *  Complete mirror of every light token with inverted luminance.
+ *  Border and input use alpha-based oklch for translucent overlays.
+ *
+ *  NOTE: This block is a COMPLETE mirror. Every token defined in :root
+ *  has a corresponding dark value here. If you add a token to :root,
+ *  add its dark counterpart here too.
+ * ============================================================================
+ */
+
+.dark {
+  /* --- Core Surfaces ---------------------------------------------------- */
+  --background: oklch(0.145 0 0); /* near-black page bg    */
+  --foreground: oklch(0.985 0 0); /* near-white body text  */
+
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+
+  /* --- Sunken / Inset Surfaces ------------------------------------------ */
+  --surface: oklch(0.2 0 0);
+  --surface-foreground: oklch(0.708 0 0);
+
+  --code: oklch(0.2 0 0); /* matches --surface     */
+  --code-foreground: oklch(0.708 0 0); /* matches --surface-fg  */
+  --code-highlight: oklch(0.25 0 0); /* active-line highlight */
+  --code-number: oklch(0.45 0 0); /* dimmed line numbers   */
+
+  /* --- Interactive / Brand ---------------------------------------------- */
+  --primary: oklch(0.922 0 0); /* near-white in dark    */
+  --primary-foreground: oklch(0.205 0 0);
+
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+
+  --accent: oklch(0.371 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+
+  /* --- Muted / Hint Text ------------------------------------------------ */
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+
+  /* Same construction as light; resolves against the dark --muted/--background. */
+  --row-hover: color-mix(in oklab, var(--muted) 50%, var(--background));
+
+  /* --- Destructive / Danger --------------------------------------------- */
+  --destructive: oklch(0.704 0.191 22.216); /* lighter red bg    */
+  --destructive-foreground: oklch(
+    0.145 0 0
+  ); /* near-black text, ~7:1 contrast */
+
+  /* --- Semantic Status: Success / Warning / Info (lighter for dark bg) -- */
+  --success: oklch(0.792 0.209 151.711); /* green-400  */
+  --success-foreground: oklch(0.145 0 0);
+
+  --warning: oklch(0.828 0.189 84.429); /* amber-400  */
+  --warning-foreground: oklch(0.145 0 0);
+
+  --info: oklch(0.707 0.165 254.624); /* blue-400   */
+  --info-foreground: oklch(0.145 0 0);
+
+  /* --- Borders & Rings (alpha-based for translucent overlays) ----------- */
+  --border: oklch(1 0 0 / 0.1);
+  /* Lower alpha than --border, preserving the same relative subtlety as the
+   * light-mode --border-subtle vs --border contrast ratio. */
+  --border-subtle: oklch(1 0 0 / 0.06);
+  --input: oklch(1 0 0 / 0.15);
+  --ring: oklch(0.75 0 0); /* lighter ring for dark bg, 3:1+ at 50% opacity */
+
+  /* --- Selection --------------------------------------------------------
+   * Blue tint to match light mode convention. */
+  --selection: oklch(0.4 0.12 250);
+  --selection-foreground: oklch(0.985 0 0);
+
+  /* --- Charts (shifted lighter for dark backgrounds) -------------------- */
+  --chart-1: oklch(0.75 0.12 251);
+  --chart-2: oklch(0.65 0.18 259);
+  --chart-3: oklch(0.58 0.2 262);
+  --chart-4: oklch(0.52 0.2 264);
+  --chart-5: oklch(0.46 0.17 265);
+
+  /* --- Sidebar ---------------------------------------------------------- */
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 0.1);
+  --sidebar-ring: oklch(0.439 0 0);
+} /* end .dark */
+
+/* ============================================================================
+ *  7. BASE STYLES — html/body reset + selection
+ * ============================================================================
+ *  These apply globally. They set the page background, default text color,
+ *  font family, and text rendering. Safe for all components.
+ * ============================================================================
+ */
+
+html,
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-feature-settings:
+    "rlig" 1,
+    "calt" 1;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--selection);
+  color: var(--selection-foreground);
+}
+
+/* ============================================================================
+ *  8. PROSE STYLES — scoped element typography
+ * ============================================================================
+ *  All element-level typography is scoped to the .prose class so it won't
+ *  bleed into shadcn components (e.g. <DialogTitle> rendering an <h2>
+ *  won't inherit border-bottom and padding).
+ *
+ *  Usage: wrap content areas with <div class="prose"> to opt in.
+ *  Examples: blog posts, documentation pages, markdown renders,
+ *  help articles, rich text editor output.
+ *
+ *  Components like Button, Card, Dialog, etc. remain unaffected.
+ *
+ *  All values are aligned 1:1 with the shadcn/ui Base UI typography
+ *  component: https://ui.shadcn.com/docs/components/base/typography
+ * ============================================================================
+ */
+
+/* --- Headings -----------------------------------------------------------
+ *  shadcn: all headings use tracking-tight (-0.025em) and scroll-m-20.
+ *  All headings are font-semibold (600).
+ *  h2 adds a bottom border with pb-2.
+ * ----------------------------------------------------------------------- */
+
+.prose h1,
+.prose .h1 {
+  font-family: var(--font-sans);
+  font-size: var(--font-h1-size);
+  font-weight: var(--font-h1-weight);
+  letter-spacing: var(--font-h1-tracking);
+  line-height: var(--font-h1-leading);
+  color: var(--foreground);
+  scroll-margin-top: var(--space-20); /* scroll-m-20           */
+  text-wrap: balance; /* text-balance          */
+}
+
+.prose h2,
+.prose .h2 {
+  font-family: var(--font-sans);
+  font-size: var(--font-h2-size);
+  font-weight: var(--font-h2-weight);
+  letter-spacing: var(--font-h2-tracking);
+  line-height: var(--font-h2-leading);
+  scroll-margin-top: var(--space-20);
+  border-bottom: 1px solid var(--border); /* border-b              */
+  padding-bottom: var(--space-2); /* pb-2                  */
+}
+
+.prose h3,
+.prose .h3 {
+  font-family: var(--font-sans);
+  font-size: var(--font-h3-size);
+  font-weight: var(--font-h3-weight);
+  letter-spacing: var(--font-h3-tracking);
+  line-height: var(--font-h3-leading);
+  scroll-margin-top: var(--space-20);
+}
+
+.prose h4,
+.prose .h4 {
+  font-family: var(--font-sans);
+  font-size: var(--font-h4-size);
+  font-weight: var(--font-h4-weight);
+  letter-spacing: var(--font-h4-tracking);
+  line-height: var(--font-h4-leading);
+  scroll-margin-top: var(--space-20);
+}
+
+/* --- Body Text ---------------------------------------------------------- */
+
+.prose p {
+  font-family: var(--font-sans);
+  font-size: var(--font-body-size);
+  font-weight: var(--font-body-weight);
+  letter-spacing: var(--font-body-tracking);
+  line-height: var(--font-body-leading); /* leading-7 = 1.75      */
+  color: var(--foreground);
+}
+
+/* Spacing between consecutive paragraphs (shadcn: [&:not(:first-child)]:mt-6) */
+.prose p + p {
+  margin-top: var(--space-6); /* 24px                  */
+}
+
+/* --- Lead — intro / subtitle -------------------------------------------- */
+
+.prose .lead {
+  font-family: var(--font-sans);
+  font-size: var(--font-lead-size);
+  font-weight: var(--font-lead-weight);
+  letter-spacing: var(--font-lead-tracking);
+  line-height: var(--font-lead-leading);
+  color: var(--muted-foreground);
+}
+
+/* --- Large — emphasized utility text ------------------------------------ */
+
+.prose .large {
+  font-family: var(--font-sans);
+  font-size: var(--font-large-size);
+  font-weight: var(--font-large-weight);
+  letter-spacing: var(--font-large-tracking);
+  line-height: var(--font-large-leading);
+}
+
+/* --- Small / Caption ---------------------------------------------------- */
+
+.prose small,
+.prose .small {
+  font-family: var(--font-sans);
+  font-size: var(--font-small-size);
+  font-weight: var(--font-small-weight);
+  line-height: var(--font-small-leading); /* leading-none = 1      */
+}
+
+/* --- Muted — hint / helper text ----------------------------------------- */
+
+.prose .muted {
+  font-size: var(--font-muted-size);
+  font-weight: var(--font-muted-weight);
+  line-height: var(--font-muted-leading);
+  color: var(--muted-foreground);
+}
+
+/* --- Overline / Label (custom addition, not in shadcn defaults) --------- */
+
+.prose .overline,
+.prose .label {
+  font-family: var(--font-sans);
+  font-size: var(--font-overline-size);
+  font-weight: var(--font-overline-weight);
+  letter-spacing: var(--font-overline-tracking);
+  line-height: var(--font-overline-leading);
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+
+/* --- Blockquote (border-l-2 pl-6 italic) -------------------------------- */
+
+.prose blockquote,
+.prose .blockquote {
+  font-family: var(--font-sans);
+  font-weight: var(--font-quote-weight);
+  letter-spacing: var(--font-quote-tracking);
+  font-style: italic;
+  color: var(--foreground);
+  border-left: 2px solid var(--border); /* border-l-2            */
+  padding-left: var(--space-6); /* pl-6 (24px)           */
+  margin-top: var(--space-6); /* mt-6 (24px)           */
+}
+
+/* --- List (shadcn: my-6 ml-6 list-disc [&>li]:mt-2) -------------------- */
+
+.prose ul,
+.prose ol {
+  margin: var(--space-6) 0; /* my-6 (24px)           */
+  margin-left: var(--space-6); /* ml-6 (24px)           */
+}
+
+.prose ul {
+  list-style-type: disc;
+}
+
+.prose ul > li,
+.prose ol > li {
+  margin-top: var(--space-2); /* [&>li]:mt-2 (8px)     */
+}
+
+/* --- Code & Technical Identifiers (Geist Mono — ~3–4% of UI) ----------- *
+ *  shadcn: relative rounded bg-muted px-[0.3rem] py-[0.2rem]
+ *          font-mono text-sm font-semibold
+ *
+ *  Use for: file IDs, API tokens, hashes, code snippets, terminal output,
+ *  and any machine-readable string.
+ *  Do NOT use for: numbers in tables, prices, or general UI text.
+ *
+ *  Scoped to .prose so it does not override existing product-UI components
+ *  (e.g. agent-channel-columns) that style their own <code> elements with
+ *  Tailwind classes. Use the .mono utility class for opting in elsewhere.
+ * ----------------------------------------------------------------------- */
+
+.prose code,
+.prose kbd,
+.prose pre,
+.prose samp,
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--font-code-size);
+  font-weight: var(--font-code-weight);
+}
+
+.prose code {
+  background: var(--code);
+  color: var(--code-foreground);
+  padding: 0.2rem 0.3rem; /* py-[0.2rem] px-[0.3rem] */
+  border-radius: var(--radius-sm); /* rounded               */
+  font-size: var(--font-code-size);
+  font-weight: var(--font-code-weight); /* font-semibold (600)   */
+  position: relative; /* relative              */
+}
+
+.prose kbd {
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.1em 0.4em;
+  font-size: 0.75em;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+/* --- Table (shadcn: w-full, border-based rows) -------------------------- */
+
+.prose table {
+  width: 100%;
+  margin: var(--space-6) 0; /* my-6 (24px)           */
+  border-collapse: collapse;
+}
+
+.prose tr {
+  border-bottom: 1px solid var(--border);
+}
+
+.prose th {
+  font-family: var(--font-sans);
+  font-weight: var(--font-small-weight); /* font-medium (500)     */
+  text-align: left;
+  padding: var(--space-3) var(--space-4); /* 12px 16px             */
+}
+
+.prose td {
+  padding: var(--space-3) var(--space-4); /* 12px 16px             */
+  text-align: left;
+}
+
+/* --- Utilities ---------------------------------------------------------- */
+
+.prose hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+}

@@ -5,6 +5,38 @@ Every release of `@8loop/app-kit` is a tag `vX.Y.Z`; an app takes one by dependi
 the platform deploys: `app-kit check` fails an app below it and names the tag to bump to. A
 security fix raises it.
 
+## 1.1.0
+
+- **The image.** The deploy builds an app's image with the platform's Dockerfile, `image/Dockerfile`
+  in this repo, read from its main at each deploy, so a new base image or Node release reaches every
+  app at its next push. An app that needs another Node version, a system package or another build sets
+  `image: own` in app.yaml and keeps its own `Dockerfile` at its root; its server is still the kit's
+  `createApp()`. `app-kit check` fails a platform-built app with a `Dockerfile` or `.dockerignore` at
+  its root, which the build would not read, an `image: own` app without one, and a platform-built app
+  whose `engines.node` asks for a newer Node than the recipe runs. `deploy/dockerfile.mjs`
+  prints the Dockerfile an app is built with, for its CI to build the same.
+- **The look** (`@8loop/app-kit/theme.css`): 8loop's design tokens and their Tailwind v4 mapping,
+  8loop's own files unchanged, light and dark, so an app looks like part of 8loop.
+- **The theme** (`followTheme()` in `@8loop/app-kit/browser`): embedded, an app is light or dark as
+  8loop is around it, and changes when 8loop's user changes it; in a tab of its own it follows the
+  browser's preference.
+- **Upgrading from 1.0.1.** The deploy checks an app with the kit's `main`, so an app made from the
+  1.0.1 template fails its next deploy until it moves: bump `@8loop/app-kit` to `v1.1.0` and take
+  `.github/workflows/ci.yml` from `app-template`, whose image step builds with the Dockerfile the deploy
+  picks; then delete the root `Dockerfile` and `.dockerignore` and the `docker` entry in
+  `.github/dependabot.yml`, or keep them and set `image: own` in `app.yaml`. Before deleting
+  `.dockerignore`, compare it with `image/Dockerfile.dockerignore`: a file it keeps out that the recipe's
+  does not would enter the image, so delete that file from the repo first, or keep `image: own`. 1.0.1's
+  own check refuses `image` in `app.yaml`, so the bump comes first.
+
+## 1.0.1
+
+- **Logging.** `log` writes each line before the call returns. A job that blocked the event loop could
+  lose its `job.started` line, held in memory until the watchdog killed the process.
+- **`app-kit check`.** An app owns its image: `check` fails an app with no `Dockerfile` at its root,
+  where it refused one before, and no longer asks for Node 22 in `engines.node`. An app made before
+  this copies `Dockerfile` and `.dockerignore` from `app-template`.
+
 ## 1.0.0
 
 The first release.

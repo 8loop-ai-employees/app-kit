@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/8loop-ai-employees/apps-platform/schema/app.schema.json",
   "title": "An add-on app's app.yaml, in the app's own repo",
-  "description": "Read at deploy time. app and dc give deploy.yml the project and the deploy identity; env and secrets name what the app is given, never a name the platform sets.",
+  "description": "Read at deploy time. app and dc give deploy.yml the project and the deploy identity; image says which Dockerfile it builds; env and secrets name what the app is given, never a name the platform sets.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -42,6 +42,14 @@
       "items": {
         "$ref": "#/$defs/builderName"
       }
+    },
+    "image": {
+      "description": "Which Dockerfile the deploy builds the app's image from: platform, the default, is the platform's recipe in app-kit, which an app takes base image and Node upgrades with; own is the Dockerfile at the root of the app's repo, for an app that needs another Node version, a system package or another build. Either way the server is built with the kit's createApp().",
+      "enum": [
+        "platform",
+        "own"
+      ],
+      "default": "platform"
     },
     "synthetic": {
       "description": "Files under a fixtures/ or data/ directory confirmed to hold no real data, as paths relative to the repo's root.",

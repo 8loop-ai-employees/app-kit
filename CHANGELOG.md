@@ -3,7 +3,15 @@
 Every release of `@8loop/app-kit` is a tag `vX.Y.Z`; an app takes one by depending on
 `"@8loop/app-kit": "github:8loop-ai-employees/app-kit#vX.Y.Z"`. `MIN_VERSION` is the oldest tag
 the platform deploys: `app-kit check` fails an app below it and names the tag to bump to. A
-security fix raises it.
+security fix, or one an app cannot start without, raises it.
+
+## 1.1.1
+
+- **The database.** An app connects to its Cloud SQL database. The kit now reads `DATABASE_URL`'s
+  `sslmode` as PostgreSQL's own clients do; node-postgres took the platform's `sslmode=require` for
+  `verify-full`, refused the instance's certificate, and the app exited at start. An app on 1.1.0 or
+  older cannot start on the platform, so `MIN_VERSION` is now `1.1.1`: `app-kit check` fails such an
+  app until it bumps to `v1.1.1`.
 
 ## 1.1.0
 

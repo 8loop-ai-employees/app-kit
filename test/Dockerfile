@@ -9,7 +9,8 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && mkdir /kit && chown postgres:postgres /kit
-# initdb refuses to run as root, so the tests run as postgres.
+# initdb refuses to run as root, so the tests run as postgres. The server offers TLS with a
+# self-signed certificate, for test/data/tls.db-test.js; the other tests connect without it.
 USER postgres
 WORKDIR /kit
 ENV npm_config_cache=/tmp/npm-cache npm_config_update_notifier=false npm_config_fund=false
@@ -21,7 +22,9 @@ COPY --chown=postgres:postgres test ./test
 # The image has no CA certificates; npm verifies the registry against the roots built into Node.
 RUN set -eu; \
     initdb -D /tmp/pgdata -U postgres --auth=trust >/dev/null; \
-    pg_ctl -D /tmp/pgdata -o "-c listen_addresses=localhost -k /tmp" -l /tmp/postgres.log -w start >/dev/null; \
+    openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
+      -keyout /tmp/pgdata/server.key -out /tmp/pgdata/server.crt 2>/dev/null; \
+    pg_ctl -D /tmp/pgdata -o "-c listen_addresses=localhost -k /tmp -c ssl=on" -l /tmp/postgres.log -w start >/dev/null; \
     status=0; \
     npm ci && DATABASE_URL=postgres://postgres@localhost/postgres npm run test:db || status=$?; \
     pg_ctl -D /tmp/pgdata -m fast -w stop >/dev/null; \

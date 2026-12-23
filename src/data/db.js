@@ -16,6 +16,16 @@ export const POOL_MAX = 5;
 let pool = null;
 
 /**
+ * Has node-postgres read the URL's `sslmode` as PostgreSQL's own clients do. By itself it takes
+ * `require` for `verify-full` and refuses Cloud SQL's certificate, which a CA private to the instance
+ * signs and which does not name its private IP.
+ * @param {string} url
+ */
+function withLibpqSslMode(url) {
+  return /[?&]sslmode=/.test(url) && !/[?&]uselibpqcompat=/.test(url) ? `${url}&uselibpqcompat=true` : url;
+}
+
+/**
  * The process's one pool, created on first use from `DATABASE_URL`.
  * @returns {pg.Pool}
  */
@@ -24,7 +34,7 @@ export function getPool() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL is not set");
   const created = new pg.Pool({
-    connectionString,
+    connectionString: withLibpqSslMode(connectionString),
     max: POOL_MAX,
     application_name: process.env.APP_NAME ? `app-${process.env.APP_NAME}` : "app-kit",
     idleTimeoutMillis: 30_000,

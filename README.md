@@ -21,7 +21,7 @@ this repo's `main` differs from the copy.
 An app depends on a release tag:
 
 ```json
-"dependencies": { "@8loop/app-kit": "github:8loop-ai-employees/app-kit#v1.1.0" }
+"dependencies": { "@8loop/app-kit": "github:8loop-ai-employees/app-kit#v1.1.1" }
 ```
 
 ```js
@@ -64,6 +64,10 @@ The platform sets the env the kit reads: `PORT`, `APP_NAME`, `APP_DC`, `NODE_ENV
 `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `TENANT_ID`, `PLATFORM_TICK_SA`, and the secrets `DATABASE_URL`,
 `SESSION_SECRET` and `HOOK_SECRET`. An app may not declare these names.
 
+The kit reads `DATABASE_URL`'s `sslmode` as PostgreSQL's own clients do: the platform's `require`
+encrypts the connection without checking the server's certificate, which a CA private to the Cloud SQL
+instance signs.
+
 ## The command line
 
 - `npx app-kit check [dir]` checks an app repo against the platform's standard: `app.yaml` is valid
@@ -86,8 +90,8 @@ The platform sets the env the kit reads: `PORT`, `APP_NAME`, `APP_DC`, `NODE_ENV
 ## Versions
 
 Every release is a tag `vX.Y.Z`, with its entry in `CHANGELOG.md`. A fix reaches an app when the
-app bumps its tag. `MIN_VERSION` is the oldest release the platform deploys: a security fix raises
-it in the release that carries the fix. `app-kit check` reads `MIN_VERSION` from the kit it runs
+app bumps its tag. `MIN_VERSION` is the oldest release the platform deploys: a security fix, or one
+an app cannot start without, raises it in the release that carries the fix. `app-kit check` reads `MIN_VERSION` from the kit it runs
 from, so an app's own `npm run check` and CI hold it only to the floor its installed release knew;
 the current floor is the deploy's, a workflow at the kit's `main`, which fails a lagging app and
 names the tag to bump to.
@@ -133,7 +137,8 @@ Node versions its `engines` admits.
 
 - `npm test`: the unit tests, with no database and no Docker.
 - `docker build -f test/Dockerfile --target test .`: the database tests against PostgreSQL 17. With
-  a Postgres of your own, `DATABASE_URL=... npm run test:db`.
+  a Postgres of your own, `DATABASE_URL=... npm run test:db`; it must offer TLS with a self-signed
+  certificate.
 - `node test/watchdog/run.mjs`: the watchdog's container test, which needs Docker and takes about
   four minutes.
 - `node test/image/run.mjs [app dir]`: the container test of the platform's `image/Dockerfile`, on

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // The container test of the platform's recipe, image/Dockerfile, which every app is built with unless
 // it owns its image, run from the kit's root with `node test/image/run.mjs [app]`. It needs `docker` on
-// PATH and takes about three minutes, most of it the watchdog's. `app` is an app's directory, this
+// PATH and takes about two minutes. `app` is an app's directory, this
 // directory's small app by default: app-template is private, so the kit's CI cannot check it out.
 //
 // 1. The recipe builds a copy of the app: a build stage with git, dev dependencies and no
 //    NODE_ENV, which never sees the runner's environment; a run stage with neither git nor dev
 //    dependencies, for linux/amd64, as uid 1000, where only /tmp can be written.
 // 2. Meanwhile, with a queue added whose handler blocks the event loop, the container, run with no --init,
-//    starts with tini as PID 1 and exits within 45 seconds of the handler's signal.
+//    starts with tini as PID 1 and is gone within 45 seconds of the job's start.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -20,8 +20,7 @@ const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const APP = path.resolve(process.argv[2] ?? path.join(KIT, "test/image/app"));
 const POSTGRES = "postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9";
 const PLATFORM = "linux/amd64";
-const EXPIRE_IN_MS = 2 * 60_000;
-const SIGNAL_TO_EXIT_MS = 45_000;
+const START_TO_EXIT_MS = 45_000;
 const WAIT_FOR_STOP_MS = 5 * 60_000;
 /** What GitHub gives a job that may request an OIDC token; the build must not see it. */
 const RUNNER_ENV = {
@@ -170,7 +169,7 @@ async function startBlocked() {
     if (i > 60) throw new Error("postgres did not start");
     await sleep(1_000);
   }
-  console.log("running the image, with no --init, on a job that blocks its event loop (about 100 s)");
+  console.log("running the image, with no --init, on a job that blocks its event loop (about 40 s)");
   docker(["run", "-d", "--platform", PLATFORM, "--name", names.app, "--network", names.network, ...appEnv, names.image]);
   for (let i = 0; !logs(names.app).some((l) => l.msg === "job.started"); i++) {
     if (i > 60) throw new Error("the job never started");
@@ -184,14 +183,13 @@ function checkWatchdog() {
   const stoppedAt = Date.parse(JSON.parse(docker(["inspect", names.app]).stdout)[0].State.FinishedAt);
   const lines = logs(names.app);
   const started = lines.find((l) => l.msg === "job.started");
-  const failed = lines.find((l) => l.msg === "job.failed" && l.signalAt);
+  const failed = lines.find((l) => l.msg === "job.failed" && l.blockedMs);
   expect(Boolean(failed) && failed.id === started.id, "the watchdog logged job.failed for the blocked job");
-  const signalAt = Date.parse(failed.signalAt);
-  expect(Math.abs(signalAt - (Date.parse(started.time) + EXPIRE_IN_MS - 60_000)) < 5_000, "the handler's signal was due a minute before expireIn");
+  const startedAt = Date.parse(started.time);
   expect(exitCode === 137, `the server was killed (exit ${exitCode})`);
   expect(
-    stoppedAt >= signalAt && stoppedAt - signalAt <= SIGNAL_TO_EXIT_MS,
-    `the container exited ${Math.round((stoppedAt - signalAt) / 1000)} s after the signal, within ${SIGNAL_TO_EXIT_MS / 1000} s`,
+    stoppedAt >= startedAt && stoppedAt - startedAt <= START_TO_EXIT_MS,
+    `the container exited ${Math.round((stoppedAt - startedAt) / 1000)} s after the job started, within ${START_TO_EXIT_MS / 1000} s`,
   );
 }
 

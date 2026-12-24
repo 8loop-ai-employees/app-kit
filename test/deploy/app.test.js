@@ -43,6 +43,16 @@ test("an app's names come from app.yaml and its DC's entry in dcs.json", async (
   });
 });
 
+test("an app whose dc is us deploys to the US DC's project, region and domain", async () => {
+  const app = await resolveApp(await appWith("app: loan-desk\ndc: us\n"));
+  assert.equal(app.url, "https://loan-desk.apps.us.8loop.org");
+  assert.equal(app.provider, "projects/186302939034/locations/global/workloadIdentityPools/github-apps/providers/github");
+  assert.equal(app.serviceAccount, "dep-loan-desk@apps-us-8loop.iam.gserviceaccount.com");
+  assert.equal(app.registryHost, "us-east4-docker.pkg.dev");
+  assert.equal(app.image, "us-east4-docker.pkg.dev/apps-us-8loop/apps-loan-desk/app");
+  assert.equal(app.bucket, "8loop-apps-us-releases");
+});
+
 test("the image is built from the platform's Dockerfile unless app.yaml says image: own", async () => {
   for (const [yaml, source] of [
     ["", "platform"],
@@ -64,7 +74,7 @@ test("an app.yaml that names no app or no DC apps deploy to is refused", async (
     ["app: loan--desk\ndc: in\n", /app is not an app's registry name/],
     ['app: "loan-desk\\nprovider=x"\ndc: in\n', /app is not an app's registry name/],
     ["dc: in\n", /app is not an app's registry name/],
-    ["app: loan-desk\ndc: eu\n", /dc is "eu"; the DCs apps deploy to are: in/],
+    ["app: loan-desk\ndc: eu\n", /dc is "eu"; the DCs apps deploy to are: in, us$/],
     ["app: loan-desk\ndc: toString\n", /dc is "toString"/],
     ["app: loan-desk\n", /dc is missing/],
     ["", /not a mapping/],
@@ -110,14 +120,14 @@ test("resolve.mjs writes the step's outputs, and fails with one annotation", asy
   assert.equal(own.status, 0, own.stdout + own.stderr);
   assert.ok((await readFile(output, "utf8")).includes("\ndockerfile=Dockerfile\n"));
   assert.match(own.stdout, /built with its own Dockerfile/);
-  const bad = spawnSync(process.execPath, [RESOLVE, await appWith("app: loan-desk\ndc: us\n")], { encoding: "utf8" });
+  const bad = spawnSync(process.execPath, [RESOLVE, await appWith("app: loan-desk\ndc: eu\n")], { encoding: "utf8" });
   assert.equal(bad.status, 1);
-  assert.match(bad.stdout, /^::error::app\.yaml's dc is "us"/);
+  assert.match(bad.stdout, /^::error::app\.yaml's dc is "eu"/);
 });
 
 test("dockerfile.mjs prints the Dockerfile an app's CI builds, the one its deploy builds", async () => {
   const DOCKERFILE = fileURLToPath(new URL("../../deploy/dockerfile.mjs", import.meta.url));
-  const dir = await appWith("app: loan-desk\ndc: us\n");
+  const dir = await appWith("app: loan-desk\ndc: eu\n");
   const run = () => spawnSync(process.execPath, [DOCKERFILE, "."], { cwd: dir, encoding: "utf8" });
   // From the app's directory, as its CI runs it; a DC the deploy refuses is no matter here.
   const platform = run();
@@ -125,7 +135,7 @@ test("dockerfile.mjs prints the Dockerfile an app's CI builds, the one its deplo
   // The child's cwd is the temp dir's real path (macOS links /var to /private/var), so both sides
   // are compared as real paths.
   assert.equal(await realpath(path.resolve(dir, platform.stdout.trim())), await realpath(PLATFORM_DOCKERFILE));
-  await writeFile(path.join(dir, "app.yaml"), "app: loan-desk\ndc: us\nimage: own\n");
+  await writeFile(path.join(dir, "app.yaml"), "app: loan-desk\ndc: eu\nimage: own\n");
   assert.equal(run().stdout, "Dockerfile\n");
   await writeFile(path.join(dir, "app.yaml"), "[\n");
   const bad = run();

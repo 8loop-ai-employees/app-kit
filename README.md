@@ -21,7 +21,7 @@ this repo's `main` differs from the copy.
 An app depends on a release tag:
 
 ```json
-"dependencies": { "@8loop/app-kit": "github:8loop-ai-employees/app-kit#v1.1.1" }
+"dependencies": { "@8loop/app-kit": "github:8loop-ai-employees/app-kit#v1.1.2" }
 ```
 
 ```js
@@ -140,8 +140,8 @@ Node versions its `engines` admits.
   a Postgres of your own, `DATABASE_URL=... npm run test:db`; it must offer TLS with a self-signed
   certificate.
 - `node test/watchdog/run.mjs`: the watchdog's container test, which needs Docker and takes about
-  four minutes.
+  three minutes.
 - `node test/image/run.mjs [app dir]`: the container test of the platform's `image/Dockerfile`, on
-  `test/image/app` or an app given. It needs Docker and takes about three minutes.
+  `test/image/app` or an app given. It needs Docker and takes about two minutes.
 
 `ci.yml` runs all four on every pull request and every push to `main`.

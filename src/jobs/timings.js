@@ -9,6 +9,9 @@
  * @property {number} passEveryMs   a pass on arrival and again this often while the tick is open
  * @property {number} signalLeadMs  a handler's signal fires this long before its `expireIn`
  * @property {number} watchdogMs    a handler still running this long after its signal stops the process
+ * @property {number} blockedMs     an event loop blocked this long while a job runs stops the process.
+ *                                  With `killDelayMs` it ends before Cloud Run's liveness probe, which
+ *                                  acts 50 to 60 s after the loop blocks and says nothing of the job
  * @property {number} killDelayMs   the watchdog's SIGKILL follows its SIGTERM after this long, as Cloud Run's does
  * @property {number} drainMs       on SIGTERM, running jobs get this long to finish
  * @property {number} pollMs        with a free slot, a tick looks for newly due jobs this often
@@ -23,6 +26,7 @@ export const TIMINGS = Object.freeze({
   passEveryMs: 60_000,
   signalLeadMs: 60_000,
   watchdogMs: 30_000,
+  blockedMs: 30_000,
   killDelayMs: 10_000,
   drainMs: 8_000,
   pollMs: 2_000,

@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // The watchdog's container test, run from the kit's root with `node test/watchdog/run.mjs`. It needs
-// `docker` on PATH and takes about four minutes:
+// `docker` on PATH and takes about three minutes:
 //
 // 1. A server started without an init refuses to run as PID 1.
-// 2. Under `docker run --init`, a job whose handler blocks the event loop gets its signal at
-//    expireIn minus a minute; the watchdog thread then logs job.failed and stops the process, which
-//    exits within 45 seconds of the signal.
-// 3. A restarted server starts the job's next attempt, under the same id, only once its expireIn
-//    has passed since the first attempt started.
+// 2. Under `docker run --init`, a job whose handler blocks the event loop has job.failed logged and
+//    its process gone within 45 seconds: before Cloud Run's liveness probe, which would stop the
+//    instance 50 to 60 seconds after the loop blocks, with no line that names the job.
+// 3. Beside it, a job whose handler only ignores its signal, due at expireIn minus a minute, has its
+//    process gone 30 to 45 seconds after the signal.
+// 4. A server restarted once the blocked one has stopped starts the blocked job's next attempt, under the same id, only once its
+//    expireIn has passed since the first attempt started.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
@@ -15,10 +17,13 @@ import { fileURLToPath } from "node:url";
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const JOB_ID = "6f1c2a52-8d3e-4b7a-9c41-0e5d7f8a9b10";
+const IGNORE_JOB_ID = "6f1c2a52-8d3e-4b7a-9c41-0e5d7f8a9b11";
 const POSTGRES = "postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9";
 const EXPIRE_IN_MS = 2 * 60_000;
-const SIGNAL_TO_EXIT_MS = 45_000;
-/** The blocked server stops in about 100 s; past this, the watchdog failed and the wait gives up. */
+const STOP_WITHIN_MS = 45_000;
+/** What a handler gets after its signal before the watchdog stops the process. */
+const SIGNAL_GRACE_MS = 30_000;
+/** The later server stops in about 100 s; past this, the watchdog failed and the wait gives up. */
 const WAIT_FOR_STOP_MS = 5 * 60_000;
 
 const run = randomBytes(4).toString("hex");
@@ -28,6 +33,7 @@ const names = {
   db: `app-kit-watchdog-db-${run}`,
   pid1: `app-kit-watchdog-pid1-${run}`,
   first: `app-kit-watchdog-first-${run}`,
+  ignore: `app-kit-watchdog-ignore-${run}`,
   second: `app-kit-watchdog-second-${run}`,
 };
 const password = randomBytes(12).toString("hex");
@@ -99,6 +105,25 @@ function startServer(container, extra = []) {
   docker(["run", "-d", "--init", "--name", container, "--network", names.network, ...appEnv, ...extra, names.image]);
 }
 
+/** @param {number} ms @param {string} what @param {string} since */
+function expectWithin(ms, what, since) {
+  expect(ms >= 0 && ms <= STOP_WITHIN_MS, `${what} ${Math.round(ms / 1000)} s ${since}, within ${STOP_WITHIN_MS / 1000} s`);
+}
+
+/**
+ * Waits for the watchdog to stop the server, and checks it logged job.failed for the first attempt.
+ * @param {string} container @param {string} queue @param {string} id
+ */
+function waitForStop(container, queue, id) {
+  const exitCode = Number(docker(["wait", container], { timeoutMs: WAIT_FOR_STOP_MS }).stdout.trim());
+  const lines = logs(container);
+  const started = lines.find((l) => message(l) === "job.started" && l.attempt === 0);
+  expect(started?.id === id, `the ${queue} job's first attempt started`);
+  const failed = lines.find((l) => message(l) === "job.failed" && l.reason);
+  expect(failed?.job === queue && failed.id === id, `the watchdog logged job.failed for the ${queue} job`);
+  return { exitCode, lines, failed, startedAt: Date.parse(started.time), stoppedAt: finishedAt(container) };
+}
+
 async function main() {
   console.log("building the test image");
   docker(["build", "-q", "-t", names.image, "-f", "test/watchdog/Dockerfile", "."]);
@@ -116,32 +141,36 @@ async function main() {
   const pid1Out = `${docker(["logs", names.pid1], { quiet: true }).stderr}${docker(["logs", names.pid1], { quiet: true }).stdout}`;
   expect(pid1Code !== 0 && /PID 1/.test(pid1Out), "a server run without an init refuses to start as PID 1");
 
+  console.log("starting a server whose job blocks its event loop and one whose job ignores its signal (about 100 s)");
+  startServer(names.first, ["-e", "QUEUE=block", "-e", `JOB_ID=${JOB_ID}`, "-e", "SEND=1"]);
+  startServer(names.ignore, ["-e", "QUEUE=ignore", "-e", `JOB_ID=${IGNORE_JOB_ID}`, "-e", "SEND=1"]);
+
   // 2. The first attempt blocks the event loop until the watchdog stops the process.
-  console.log("starting the server whose job blocks its event loop (about 100 s)");
-  startServer(names.first, ["-e", "SEND=1"]);
-  const exitCode = Number(docker(["wait", names.first], { timeoutMs: WAIT_FOR_STOP_MS }).stdout.trim());
-  const first = logs(names.first);
-  const started0 = first.find((l) => message(l) === "job.started" && l.attempt === 0);
-  const failed = first.find((l) => message(l) === "job.failed" && l.reason);
-  expect(Boolean(started0) && started0.id === JOB_ID, "the job's first attempt started");
-  expect(Boolean(failed) && failed.job === "block" && failed.id === JOB_ID, "the watchdog logged job.failed for it");
+  const blocked = waitForStop(names.first, "block", JOB_ID);
   expect(
-    first.some((l) => message(l) === "watchdog.sigterm") && first.some((l) => message(l) === "watchdog.sigkill"),
+    blocked.lines.some((l) => message(l) === "watchdog.sigterm") && blocked.lines.some((l) => message(l) === "watchdog.sigkill"),
     "the watchdog sent SIGTERM, then SIGKILL",
   );
-  expect(exitCode === 137, `the server was killed (exit ${exitCode})`);
-  const signalAt = Date.parse(failed.signalAt);
-  const startedAt = Date.parse(started0.time);
-  expect(Math.abs(signalAt - (startedAt + EXPIRE_IN_MS - 60_000)) < 5_000, "the handler's signal was due a minute before expireIn");
-  const stoppedAt = finishedAt(names.first);
-  expect(
-    stoppedAt >= signalAt && stoppedAt - signalAt <= SIGNAL_TO_EXIT_MS,
-    `the container exited ${Math.round((stoppedAt - signalAt) / 1000)} s after the signal, within ${SIGNAL_TO_EXIT_MS / 1000} s`,
-  );
+  expect(blocked.exitCode === 137, `the blocked server was killed (exit ${blocked.exitCode})`);
+  expect(blocked.failed.blockedMs >= 30_000, `its job.failed says the event loop was blocked, for ${blocked.failed.blockedMs} ms`);
+  const startedAt = blocked.startedAt;
+  expectWithin(blocked.stoppedAt - startedAt, "it exited", "after the job started");
 
-  // 3. A new server retries the job only once the first attempt's expireIn has passed.
-  console.log("restarting the server (about 60 s)");
-  startServer(names.second);
+  // Polling the queue from here on, so a retry that came due early would start early.
+  console.log("restarting the blocked server");
+  startServer(names.second, ["-e", "QUEUE=block"]);
+
+  // 3. The other's event loop is free, so it is left until its signal has passed, then drains.
+  const ignored = waitForStop(names.ignore, "ignore", IGNORE_JOB_ID);
+  const signalAt = Date.parse(ignored.failed.signalAt);
+  expect(Math.abs(signalAt - (ignored.startedAt + EXPIRE_IN_MS - 60_000)) < 5_000, "the handler's signal was due a minute before expireIn");
+  const signalled = ignored.lines.find((l) => message(l) === "test.signalled");
+  expect(Math.abs(Date.parse(signalled?.time) - signalAt) < 1_000, "the handler received it then");
+  const failedAfter = Date.parse(ignored.failed.time) - signalAt;
+  expect(failedAfter >= SIGNAL_GRACE_MS, `its job.failed was logged ${Math.round(failedAfter / 1000)} s after the signal, not sooner than ${SIGNAL_GRACE_MS / 1000} s`);
+  expectWithin(ignored.stoppedAt - signalAt, "the server that ignored it exited", "after the signal");
+
+  // 4. The new server retries the job only once the first attempt's expireIn has passed.
   /** @type {any} */
   let started1 = null;
   for (let i = 0; !started1; i++) {
@@ -166,12 +195,12 @@ try {
 } catch (err) {
   failed = true;
   console.error(err instanceof Error ? err.message : err);
-  for (const c of [names.first, names.second]) {
+  for (const c of [names.first, names.ignore, names.second]) {
     const r = docker(["logs", "--tail", "40", c], { check: false, quiet: true });
     if (r.status === 0) console.error(`--- ${c}\n${r.stdout}${r.stderr}`);
   }
 } finally {
-  for (const c of [names.second, names.first, names.pid1, names.db]) docker(["rm", "-f", c], { check: false, quiet: true });
+  for (const c of [names.second, names.ignore, names.first, names.pid1, names.db]) docker(["rm", "-f", c], { check: false, quiet: true });
   docker(["network", "rm", names.network], { check: false, quiet: true });
   docker(["rmi", "-f", names.image], { check: false, quiet: true });
 }

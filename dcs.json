@@ -3,5 +3,10 @@
     "project": "apps-in-8loop",
     "project_number": "638625789407",
     "region": "asia-south1"
+  },
+  "us": {
+    "project": "apps-us-8loop",
+    "project_number": "186302939034",
+    "region": "us-east4"
   }
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { assertNotPid1, startWatchdog } from "../../src/jobs/watchdog.js";
 
 const child = fileURLToPath(new URL("./support/watchdog-child.js", import.meta.url));
@@ -10,8 +11,9 @@ const child = fileURLToPath(new URL("./support/watchdog-child.js", import.meta.u
  * Runs the child and reads its lines once its stdout has closed. `ms` runs from when the child
  * armed the watchdog, so a slow start is not counted against the watchdog.
  * @param {string} mode
+ * @param {(p: import("node:child_process").ChildProcess) => Promise<void>} [onArmed]
  */
-function run(mode) {
+function run(mode, onArmed) {
   return new Promise((resolve, reject) => {
     const p = spawn(process.execPath, [child, mode], { stdio: ["ignore", "pipe", "inherit"] });
     // A watchdog that never fires leaves the child running; it is killed and the run fails.
@@ -23,6 +25,7 @@ function run(mode) {
     let out = "";
     let exitedAt = 0;
     p.stdout.on("data", (b) => (out += b));
+    if (onArmed) p.stdout.once("data", () => onArmed(p).catch(reject));
     p.on("error", reject);
     p.on("exit", () => (exitedAt = Date.now()));
     p.on("close", (code, signal) => {
@@ -38,9 +41,9 @@ const messageOf = (l) => l.msg;
 
 describe("the watchdog thread", () => {
   test("logs job.failed and kills a process whose handler blocks the event loop past its deadline", async () => {
-    const r = /** @type {any} */ (await run("block"));
+    const r = /** @type {any} */ (await run("deadline"));
     assert.equal(r.signal, "SIGKILL", "the SIGTERM handler cannot run, so SIGKILL ends it");
-    assert.ok(r.ms < 5_000, `ended after ${r.ms} ms, not the 10 s the handler blocks`);
+    assert.ok(r.ms < 5_000, `ended after ${r.ms} ms, not the 8 s the handler blocks`);
     assert.deepEqual(r.lines.map(messageOf), ["job.failed", "watchdog.sigterm", "watchdog.sigkill"]);
     const [failed] = r.lines;
     assert.equal(failed.severity, "ERROR");
@@ -48,6 +51,69 @@ describe("the watchdog thread", () => {
     assert.equal(failed.id, "job-1");
     assert.equal(failed.attempt, 0);
     assert.ok("msg" in failed);
+  });
+
+  test("logs job.failed for every running job once the event loop has been blocked for blockedMs, long before their deadlines", async () => {
+    const r = /** @type {any} */ (await run("block"));
+    assert.equal(r.signal, "SIGKILL", "the SIGTERM handler cannot run, so SIGKILL ends it");
+    assert.ok(r.ms >= 500 && r.ms < 5_000, `ended after ${r.ms} ms, not the 8 s the handler blocks`);
+    assert.deepEqual(r.lines.map(messageOf), ["job.failed", "job.failed", "watchdog.sigterm", "watchdog.sigkill"]);
+    const failed = r.lines.slice(0, 2);
+    assert.deepEqual(failed.map((l) => l.id), ["job-1", "job-2"]);
+    for (const l of failed) {
+      assert.equal(l.severity, "ERROR");
+      assert.equal(l.job, "q");
+      assert.equal(l.attempt, 0);
+      assert.match(l.reason, /event loop was blocked/);
+      assert.ok(l.blockedMs >= 500, `blockedMs is ${l.blockedMs}`);
+      assert.ok(!("signalAt" in l), "no signal had fired");
+    }
+  });
+
+  test("leaves a process alone whose event loop is blocked for less than blockedMs at a time", async () => {
+    const r = /** @type {any} */ (await run("busy"));
+    assert.equal(r.code, 0);
+    assert.deepEqual(r.lines, []);
+  });
+
+  test("logs job.failed for every running job when one's deadline passes while the event loop is blocked", async () => {
+    const r = /** @type {any} */ (await run("late"));
+    assert.equal(r.signal, "SIGKILL");
+    assert.ok(r.ms >= 1_000 && r.ms < 5_000, `ended after ${r.ms} ms, not once blockedMs had passed`);
+    assert.deepEqual(r.lines.map(messageOf), ["job.failed", "job.failed", "watchdog.sigterm", "watchdog.sigkill"]);
+    const failed = r.lines.slice(0, 2);
+    assert.deepEqual(failed.map((l) => l.id), ["job-1", "job-2"]);
+    for (const l of failed) assert.ok(l.blockedMs > 0 && l.blockedMs < 5_000, `blockedMs is ${l.blockedMs}`);
+    const [other, overdue] = failed;
+    assert.match(other.reason, /event loop was blocked/);
+    assert.ok(!("signalAt" in other), "its signal had not fired");
+    assert.match(overdue.reason, /still running after its signal/);
+    assert.ok(overdue.signalAt);
+    const { id, signalAt, blockedMs } = r.lines[2];
+    assert.deepEqual({ id, signalAt, blockedMs }, { id: "job-2", signalAt: overdue.signalAt, blockedMs: overdue.blockedMs });
+  });
+
+  test("leaves a process alone that was paused for longer than blockedMs, with its event loop free", async () => {
+    const pause = async (/** @type {import("node:child_process").ChildProcess} */ p) => {
+      // Several times: on each resume the watchdog's check may run before the loop's next beat, or after.
+      for (let i = 0; i < 5; i++) {
+        await sleep(150);
+        p.kill("SIGSTOP");
+        await sleep(700);
+        p.kill("SIGCONT");
+      }
+      await sleep(150);
+      p.kill("SIGINT");
+    };
+    const r = /** @type {any} */ (await run("paused", pause));
+    assert.equal(r.signal, "SIGINT", "it ran until the test ended it, after the last pause");
+    assert.deepEqual(r.lines, []);
+  });
+
+  test("does not count time the event loop was blocked before a job was armed", async () => {
+    const r = /** @type {any} */ (await run("idle"));
+    assert.equal(r.code, 0);
+    assert.deepEqual(r.lines, []);
   });
 
   test("leaves a process alone once its job is disarmed, while still guarding the next", async () => {
@@ -69,7 +135,7 @@ describe("startWatchdog", () => {
   test("calls onLost when its thread ends other than through stop()", { timeout: 10_000 }, async (t) => {
     keepAlive(t);
     const lost = new Promise((resolve) => {
-      startWatchdog({ killDelayMs: 1, onLost: () => resolve("lost"), thread: new URL("./support/exiting-thread.js", import.meta.url) });
+      startWatchdog({ killDelayMs: 1, blockedMs: 1_000, onLost: () => resolve("lost"), thread: new URL("./support/exiting-thread.js", import.meta.url) });
     });
     assert.equal(await lost, "lost");
   });
@@ -77,7 +143,7 @@ describe("startWatchdog", () => {
   test("does not call onLost when stopped", async (t) => {
     keepAlive(t);
     let lost = 0;
-    const watchdog = startWatchdog({ killDelayMs: 1, onLost: () => lost++ });
+    const watchdog = startWatchdog({ killDelayMs: 1, blockedMs: 1_000, onLost: () => lost++ });
     await watchdog.stop();
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert.equal(lost, 0);

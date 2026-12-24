@@ -69,7 +69,7 @@ export async function startJobs(options = {}) {
   /** @type {ReturnType<typeof startWatchdog> | undefined} */
   let watchdog;
   try {
-    watchdog = startWatchdog({ killDelayMs: runtime.timings.killDelayMs });
+    watchdog = startWatchdog({ killDelayMs: runtime.timings.killDelayMs, blockedMs: runtime.timings.blockedMs });
     await runtime.start({ boss, state: pgScheduleState((text, params) => getPool().query(text, params)), watchdog });
   } catch (err) {
     await watchdog?.stop();

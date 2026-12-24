@@ -5,6 +5,16 @@ Every release of `@8loop/app-kit` is a tag `vX.Y.Z`; an app takes one by dependi
 the platform deploys: `app-kit check` fails an app below it and names the tag to bump to. A
 security fix, or one an app cannot start without, raises it.
 
+## 1.1.2
+
+- **Jobs.** A job whose handler blocks the event loop is reported: once the loop has been blocked for
+  30 seconds, the kit logs `job.failed` for every running job, which alerts the app's owner, and stops
+  the process within 10 more. It used to wait for the handler's signal, and Cloud Run's health check
+  stopped the instance first, so nothing said which job had failed. A handler that computes for that
+  long without a break now stops its process: split the work into several jobs, or let the event loop
+  run between its parts with `await setImmediate()`, imported from `node:timers/promises`. Awaiting a
+  promise that has already settled does not let it run.
+
 ## 1.1.1
 
 - **The database.** An app connects to its Cloud SQL database. The kit now reads `DATABASE_URL`'s
